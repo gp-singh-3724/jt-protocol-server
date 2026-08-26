@@ -18,11 +18,11 @@ var version = "dev"
 var components = []struct {
 	name, phase, summary string
 }{
-	{"gateway", "2", "terminate JT/T 808 connections, decode, publish events"},
+	{"gateway", "", "terminate JT/T 808 connections, decode, publish events"},
 	{"worker", "2", "consume events into ClickHouse and Postgres"},
 	{"api", "3", "REST and WebSocket surface for the console"},
 	{"console", "3", "operator UI: fleet map, device detail, wire tap"},
-	{"sim", "2", "drive synthetic devices against a gateway"},
+	{"sim", "", "drive synthetic devices against a gateway"},
 	{"media", "4", "JT/T 1078 ingest and WebRTC relay"},
 	{"ftp-ingest", "5", "receive 0x9206 file uploads into object storage"},
 	{"attach-ingest", "6", "receive active-safety alarm attachments"},
@@ -40,6 +40,10 @@ func main() {
 		fmt.Println(version)
 	case "help", "-h", "--help":
 		usage()
+	case "gateway":
+		fail(runGateway(os.Args[2:]))
+	case "sim":
+		fail(runSim(os.Args[2:]))
 	default:
 		for _, c := range components {
 			if c.name == cmd {
@@ -58,7 +62,20 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "usage: jt <component> [flags]")
 	fmt.Fprintln(os.Stderr, "\ncomponents:")
 	for _, c := range components {
-		fmt.Fprintf(os.Stderr, "  %-14s %-58s (phase %s)\n", c.name, c.summary, c.phase)
+		status := "available"
+		if c.phase != "" {
+			status = "phase " + c.phase
+		}
+		fmt.Fprintf(os.Stderr, "  %-14s %-58s (%s)\n", c.name, c.summary, status)
 	}
 	fmt.Fprintln(os.Stderr, "\n  version        print the build version")
+}
+
+// fail reports an error and exits non-zero.
+func fail(err error) {
+	if err == nil {
+		return
+	}
+	fmt.Fprintln(os.Stderr, "jt:", err)
+	os.Exit(1)
 }
