@@ -1,0 +1,36 @@
+JT/T 808-2019 QueryResourceList, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 92 05 40 18 01 00 00 08 61 23 45 67 89 01 23
+00 01 01 26 08 26 12 30 00 26 08 26 14 30 00 00
+00 00 00 00 00 00 00 00 01 00 0a 7e
+
+-- want.json --
+{
+  "body": {
+    "Channel": 1,
+    "Start": "2026-08-26T04:30:00Z",
+    "End": "2026-08-26T06:30:00Z",
+    "AlarmFilter": 0,
+    "MediaType": 0,
+    "StreamType": 1,
+    "Storage": 0
+  },
+  "header": {
+    "MsgID": 37381,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 24,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

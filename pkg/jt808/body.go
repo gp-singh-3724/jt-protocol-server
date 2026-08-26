@@ -52,6 +52,18 @@ func newBodyRegistry() map[MsgID]func() Body {
 		MsgCameraShot:           func() Body { return &CameraShot{} },
 		MsgTransparentUp:        func() Body { return &TransparentUp{} },
 		MsgTransparentDown:      func() Body { return &TransparentDown{} },
+
+		// JT/T 1078 signalling. These are ordinary JT/T 808 messages; the
+		// media stream they set up is a separate transport in pkg/jt1078.
+		MsgAVAttributes:       func() Body { return &AVAttributes{} },
+		MsgAVLiveRequest:      func() Body { return &AVLiveRequest{} },
+		MsgAVLiveControl:      func() Body { return &AVLiveControl{} },
+		MsgPlaybackRequest:    func() Body { return &PlaybackRequest{} },
+		MsgPlaybackControl:    func() Body { return &PlaybackControl{} },
+		MsgQueryResourceList:  func() Body { return &QueryResourceList{} },
+		MsgAVResourceList:     func() Body { return &AVResourceList{} },
+		MsgFileUploadRequest:  func() Body { return &FileUploadRequest{} },
+		MsgFileUploadComplete: func() Body { return &FileUploadComplete{} },
 	}
 }
 

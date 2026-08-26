@@ -1,0 +1,46 @@
+JT/T 808-2019 FileUploadRequest, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 92 06 40 5b 01 00 00 08 61 23 45 67 89 01 23
+00 01 0e 66 74 70 2e 65 78 61 6d 70 6c 65 2e 69
+6e 00 15 13 64 65 76 2d 38 36 31 32 33 34 35 36
+37 38 39 30 31 32 33 12 72 6f 74 61 74 65 64 2d
+70 65 72 2d 64 65 76 69 63 65 09 2f 69 6e 63 6f
+6d 69 6e 67 01 26 08 26 13 30 00 26 08 26 14 30
+00 00 00 00 00 00 00 00 00 00 01 01 00 1a 7e
+
+-- want.json --
+{
+  "body": {
+    "ServerAddr": "ftp.example.in",
+    "Port": 21,
+    "Username": "dev-861234567890123",
+    "Password": "rotated-per-device",
+    "Path": "/incoming",
+    "Channel": 1,
+    "Start": "2026-08-26T05:30:00Z",
+    "End": "2026-08-26T06:30:00Z",
+    "AlarmFilter": 0,
+    "MediaType": 0,
+    "StreamType": 1,
+    "Storage": 1,
+    "Condition": 0
+  },
+  "header": {
+    "MsgID": 37382,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 91,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

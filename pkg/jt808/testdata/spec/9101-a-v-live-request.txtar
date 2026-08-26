@@ -1,0 +1,35 @@
+JT/T 808-2019 AVLiveRequest, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 91 01 40 18 01 00 00 08 61 23 45 67 89 01 23
+00 01 10 6d 65 64 69 61 2e 65 78 61 6d 70 6c 65
+2e 69 6e 1e 78 00 00 01 00 01 76 7e
+
+-- want.json --
+{
+  "body": {
+    "ServerAddr": "media.example.in",
+    "TCPPort": 7800,
+    "UDPPort": 0,
+    "Channel": 1,
+    "DataType": 0,
+    "StreamType": 1
+  },
+  "header": {
+    "MsgID": 37121,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 24,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

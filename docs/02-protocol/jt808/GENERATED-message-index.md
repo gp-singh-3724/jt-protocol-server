@@ -37,15 +37,15 @@
 
 | ID | Name | Dir | Sub-pkg | Status | Notes |
 |---|---|---|---|---|---|
-| `0x1003` | AVAttributes | up |  | planned |  |
-| `0x1205` | AVResourceList | up | yes | planned |  |
-| `0x1206` | FileUploadComplete | up |  | planned |  |
-| `0x9101` | AVLiveRequest | down |  | planned | Hands the terminal a relay address. Stream type 1 (sub-stream) is our default. |
-| `0x9102` | AVLiveControl | down |  | planned |  |
-| `0x9201` | PlaybackRequest | down |  | planned |  |
-| `0x9202` | PlaybackControl | down |  | planned |  |
-| `0x9205` | QueryResourceList | down |  | planned |  |
-| `0x9206` | FileUploadRequest | down |  | planned | Instructs the terminal to push recordings to an FTP target. |
+| `0x1003` | AVAttributes | up |  | implemented |  |
+| `0x1205` | AVResourceList | up | yes | implemented |  |
+| `0x1206` | FileUploadComplete | up |  | implemented |  |
+| `0x9101` | AVLiveRequest | down |  | implemented | Hands the terminal a relay address. Stream type 1 (sub-stream) is our default. |
+| `0x9102` | AVLiveControl | down |  | implemented |  |
+| `0x9201` | PlaybackRequest | down |  | implemented |  |
+| `0x9202` | PlaybackControl | down |  | implemented |  |
+| `0x9205` | QueryResourceList | down |  | implemented |  |
+| `0x9206` | FileUploadRequest | down |  | implemented | Instructs the terminal to push recordings to an FTP target. |
 
 ## T/JSATL12 active safety
 

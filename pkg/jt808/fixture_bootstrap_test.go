@@ -102,6 +102,54 @@ func specimens() map[jt808.MsgID]jt808.Body {
 		jt808.MsgTransparentDown: &jt808.TransparentDown{
 			Channel: jt808.TransparentVendorBase, Payload: []byte("SD:QUERY"),
 		},
+
+		jt808.MsgAVAttributes: &jt808.AVAttributes{
+			AudioEncoding: 6, AudioChannels: 1, AudioSampleRate: 2, AudioSampleBits: 2,
+			AudioFrameLength: 320, AudioOutput: true, VideoEncoding: 98,
+			MaxAudioChannels: 1, MaxVideoChannels: 2,
+		},
+		jt808.MsgAVLiveRequest: &jt808.AVLiveRequest{
+			ServerAddr: "media.example.in", TCPPort: 7800, UDPPort: 0,
+			Channel: 1, DataType: jt808.AVAudioVideo, StreamType: jt808.StreamSub,
+		},
+		jt808.MsgAVLiveControl: &jt808.AVLiveControl{
+			Channel: 1, Control: jt808.LiveSwitchStream,
+			CloseWhat: jt808.CloseAudioVideo, StreamType: jt808.StreamMain,
+		},
+		jt808.MsgPlaybackRequest: &jt808.PlaybackRequest{
+			ServerAddr: "media.example.in", TCPPort: 7800, Channel: 1,
+			MediaType: 0, StreamType: jt808.StreamSub, Storage: jt808.StorageMain,
+			Mode: jt808.PlaybackNormal, Multiplier: 0,
+			Start: ts.Add(-time.Hour), End: ts,
+		},
+		jt808.MsgPlaybackControl: &jt808.PlaybackControl{
+			Channel: 1, Control: jt808.PlaybackSeek, Multiplier: 0,
+			SeekTo: ts.Add(-30 * time.Minute),
+		},
+		jt808.MsgQueryResourceList: &jt808.QueryResourceList{
+			Channel: 1, Start: ts.Add(-2 * time.Hour), End: ts,
+			AlarmFilter: 0, MediaType: 0, StreamType: jt808.StreamSub,
+			Storage: jt808.StorageAny,
+		},
+		jt808.MsgAVResourceList: &jt808.AVResourceList{
+			AckSerial: 21,
+			Resources: []jt808.Resource{{
+				Channel: 1, Start: ts.Add(-time.Hour), End: ts.Add(-50 * time.Minute),
+				AlarmFlags: 0, MediaType: 0, StreamType: jt808.StreamSub,
+				Storage: jt808.StorageMain, SizeBytes: 41943040,
+			}},
+		},
+		jt808.MsgFileUploadRequest: &jt808.FileUploadRequest{
+			ServerAddr: "ftp.example.in", Port: 21,
+			Username: "dev-861234567890123", Password: "rotated-per-device",
+			Path: "/incoming", Channel: 1,
+			Start: ts.Add(-time.Hour), End: ts,
+			MediaType: 0, StreamType: jt808.StreamSub, Storage: jt808.StorageMain,
+			Condition: jt808.UploadAll,
+		},
+		jt808.MsgFileUploadComplete: &jt808.FileUploadComplete{
+			AckSerial: 33, Result: jt808.UploadSucceeded,
+		},
 	}
 }
 

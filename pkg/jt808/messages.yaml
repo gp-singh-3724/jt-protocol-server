@@ -200,38 +200,38 @@ messages:
     name: AVAttributes
     dir: up
     family: 1078
-    status: planned
+    status: implemented
 
   - id: 0x9101
     name: AVLiveRequest
     dir: down
     family: 1078
-    status: planned
+    status: implemented
     note: Hands the terminal a relay address. Stream type 1 (sub-stream) is our default.
 
   - id: 0x9102
     name: AVLiveControl
     dir: down
     family: 1078
-    status: planned
+    status: implemented
 
   - id: 0x9201
     name: PlaybackRequest
     dir: down
     family: 1078
-    status: planned
+    status: implemented
 
   - id: 0x9202
     name: PlaybackControl
     dir: down
     family: 1078
-    status: planned
+    status: implemented
 
   - id: 0x9205
     name: QueryResourceList
     dir: down
     family: 1078
-    status: planned
+    status: implemented
     ack: 0x1205
 
   - id: 0x1205
@@ -239,20 +239,20 @@ messages:
     dir: up
     family: 1078
     subpackage: true
-    status: planned
+    status: implemented
 
   - id: 0x9206
     name: FileUploadRequest
     dir: down
     family: 1078
-    status: planned
+    status: implemented
     note: Instructs the terminal to push recordings to an FTP target.
 
   - id: 0x1206
     name: FileUploadComplete
     dir: up
     family: 1078
-    status: planned
+    status: implemented
 
   # --- T/JSATL12 active safety (ADAS/DSM) ---
   - id: 0x9208

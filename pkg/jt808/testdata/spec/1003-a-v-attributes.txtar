@@ -1,0 +1,37 @@
+JT/T 808-2019 AVAttributes, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 10 03 40 0a 01 00 00 08 61 23 45 67 89 01 23
+00 01 06 01 02 02 01 40 01 62 01 02 bc 7e
+
+-- want.json --
+{
+  "body": {
+    "AudioEncoding": 6,
+    "AudioChannels": 1,
+    "AudioSampleRate": 2,
+    "AudioSampleBits": 2,
+    "AudioFrameLength": 320,
+    "AudioOutput": true,
+    "VideoEncoding": 98,
+    "MaxAudioChannels": 1,
+    "MaxVideoChannels": 2
+  },
+  "header": {
+    "MsgID": 4099,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 10,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+
