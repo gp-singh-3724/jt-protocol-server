@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jt-protocol-server console</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="mark"></span>
+    <span>jt&nbsp;console</span>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button class="tab is-active" data-view="fleet">Fleet</button>
+    <button class="tab" data-view="device">Device</button>
+    <button class="tab" data-view="alarms">Alarms</button>
+    <button class="tab" data-view="health">Health</button>
+  </nav>
+  <div class="status">
+    <span class="dot" id="stream-dot" title="event stream"></span>
+    <span id="stream-label">connecting</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── Fleet ─────────────────────────────────────────────────────────── -->
+  <section class="view is-active" id="view-fleet">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <input id="fleet-filter" type="search" placeholder="Filter by IMEI or plate" autocomplete="off">
+        <div class="counts">
+          <span><b id="count-online">0</b> online</span>
+          <span><b id="count-total">0</b> total</span>
+        </div>
+      </div>
+      <ul class="device-list" id="device-list"></ul>
+    </aside>
+
+    <div class="map-pane">
+      <div id="map"></div>
+      <div class="map-fallback" id="map-fallback" hidden>
+        <p><b>Basemap unavailable.</b> Vehicles are plotted on a plain grid.</p>
+        <p class="muted">The map tiles load from an external host; everything else in this
+        console is served by the binary itself.</p>
+      </div>
+      <canvas id="plot" hidden></canvas>
+    </div>
+  </section>
+
+  <!-- ── Device ────────────────────────────────────────────────────────── -->
+  <section class="view" id="view-device">
+    <div class="device-header">
+      <div>
+        <h2 id="device-title">No device selected</h2>
+        <p class="muted" id="device-subtitle">Pick a vehicle from the fleet list.</p>
+      </div>
+      <div class="device-badges" id="device-badges"></div>
+    </div>
+
+    <nav class="subtabs" id="subtabs">
+      <button class="subtab is-active" data-panel="overview">Overview</button>
+      <button class="subtab" data-panel="wire">Wire tap</button>
+      <button class="subtab" data-panel="commands">Commands</button>
+      <button class="subtab" data-panel="video">Video</button>
+      <button class="subtab" data-panel="history">History</button>
+    </nav>
+
+    <div class="panel is-active" id="panel-overview">
+      <div class="cards" id="overview-cards"></div>
+    </div>
+
+    <!-- The wire tap is the feature that pays for itself fastest when a
+         device misbehaves: raw bytes on the left, decoded fields on the right. -->
+    <div class="panel" id="panel-wire">
+      <div class="panel-actions">
+        <button class="btn" id="tap-start">Start tap</button>
+        <button class="btn btn-quiet" id="tap-stop" disabled>Stop</button>
+        <span class="muted" id="tap-note">Taps expire on their own and are limited across the fleet.</span>
+      </div>
+      <div class="wire" id="wire-tape">
+        <p class="empty">Nothing captured yet.</p>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-commands">
+      <div class="command-form">
+        <label>Command
+          <select id="cmd-type"></select>
+        </label>
+        <div id="cmd-args" class="cmd-args"></div>
+        <div class="panel-actions">
+          <button class="btn btn-quiet" id="cmd-dry">Preview bytes</button>
+          <button class="btn" id="cmd-send">Send</button>
+        </div>
+        <pre class="dry-run" id="cmd-preview" hidden></pre>
+      </div>
+      <h3>History</h3>
+      <table class="table" id="cmd-history">
+        <thead><tr><th>Issued</th><th>Command</th><th>State</th><th>By</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="panel" id="panel-video">
+      <div class="panel-actions">
+        <label>Channel
+          <select id="video-channel">
+            <option value="1">1 — front</option>
+            <option value="2">2 — cabin / rear</option>
+          </select>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="video-main">
+          Main stream
+          <span class="muted">(≈4× the bandwidth)</span>
+        </label>
+        <button class="btn" id="video-start">Start</button>
+        <button class="btn btn-quiet" id="video-stop" disabled>Stop</button>
+      </div>
+      <div class="video-wrap">
+        <video id="video" autoplay muted playsinline></video>
+        <div class="video-stages" id="video-stages"></div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-history">
+      <div class="panel-actions">
+        <label>Window
+          <select id="history-window">
+            <option value="1">Last hour</option>
+            <option value="6">Last 6 hours</option>
+            <option value="24" selected>Last 24 hours</option>
+            <option value="168">Last week</option>
+          </select>
+        </label>
+        <button class="btn btn-quiet" id="history-load">Load</button>
+        <span class="muted" id="history-note"></span>
+      </div>
+      <table class="table" id="history-table">
+        <thead><tr><th>Time</th><th>Latitude</th><th>Longitude</th><th>Speed</th><th>Heading</th><th>Fix</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ── Alarms ────────────────────────────────────────────────────────── -->
+  <section class="view" id="view-alarms">
+    <div class="panel-actions">
+      <label class="check"><input type="checkbox" id="alarms-open" checked> Unacknowledged only</label>
+      <button class="btn btn-quiet" id="alarms-refresh">Refresh</button>
+    </div>
+    <ul class="alarm-feed" id="alarm-feed"></ul>
+  </section>
+
+  <!-- ── Health ────────────────────────────────────────────────────────── -->
+  <section class="view" id="view-health">
+    <div class="cards" id="health-cards"></div>
+    <div class="note">
+      <h3>Modelled versus actual</h3>
+      <p class="muted">
+        The figures the capacity model predicts sit beside what the platform is
+        actually doing. A model nobody looks at drifts; this is what keeps it honest.
+      </p>
+      <table class="table" id="model-table">
+        <thead><tr><th>Measure</th><th>Modelled</th><th>Actual</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" hidden></div>
+
+<!-- Confirmation for anything that cannot be undone. The API refuses these
+     without it too; this is the half a person sees. -->
+<dialog id="confirm">
+  <h3 id="confirm-title">Confirm</h3>
+  <p id="confirm-body"></p>
+  <pre class="dry-run" id="confirm-hex" hidden></pre>
+  <div class="panel-actions">
+    <button class="btn btn-quiet" id="confirm-cancel">Cancel</button>
+    <button class="btn btn-danger" id="confirm-ok">Send it</button>
+  </div>
+</dialog>
+
+<script src="app.js" type="module"></script>
+</body>
+</html>

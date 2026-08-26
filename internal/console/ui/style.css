@@ -1,0 +1,403 @@
+/* Operator console styling.
+   Dark by default: this is watched on a wall in a control room as often as on
+   a desk, and a bright page at 3am is its own kind of hostile. */
+
+:root {
+  --bg: #0d1117;
+  --bg-raised: #151b23;
+  --bg-sunken: #090c10;
+  --line: #232b36;
+  --line-soft: #1a212b;
+  --text: #e6edf3;
+  --text-dim: #8b98a9;
+  --accent: #3d8bfd;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --danger: #f85149;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --bg-raised: #f6f8fa;
+  --bg-sunken: #eef1f4;
+  --line: #d0d7de;
+  --line-soft: #e4e8ec;
+  --text: #1f2328;
+  --text-dim: #636c76;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 var(--sans);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Top bar ─────────────────────────────────────────────────────────── */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 16px;
+  height: 48px;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.tabs, .subtabs { display: flex; gap: 2px; }
+
+.tab, .subtab {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font: inherit;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tab:hover, .subtab:hover { background: var(--line-soft); color: var(--text); }
+.tab.is-active, .subtab.is-active { background: var(--line); color: var(--text); }
+
+.status {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+.dot.is-live { background: var(--ok); }
+.dot.is-down { background: var(--danger); }
+
+/* ── Layout ──────────────────────────────────────────────────────────── */
+
+main { flex: 1; min-height: 0; position: relative; }
+
+.view {
+  display: none;
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+
+.view.is-active { display: block; }
+
+#view-fleet.is-active { display: flex; overflow: hidden; }
+
+.sidebar {
+  width: 320px;
+  flex: none;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-raised);
+}
+
+.sidebar-head { padding: 12px; border-bottom: 1px solid var(--line); }
+
+.sidebar-head input {
+  width: 100%;
+  padding: 7px 10px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+}
+
+.counts {
+  display: flex;
+  gap: 16px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.counts b { color: var(--text); }
+
+.device-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.device-list li {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.device-list li:hover { background: var(--line-soft); }
+.device-list li.is-selected { background: var(--line); }
+
+.device-list .imei { font-family: var(--mono); font-size: 12px; }
+.device-list .plate { color: var(--text-dim); font-size: 12px; margin-left: auto; }
+
+.map-pane { flex: 1; position: relative; min-width: 0; }
+#map, #plot { position: absolute; inset: 0; width: 100%; height: 100%; }
+#plot { background: var(--bg-sunken); }
+
+.map-fallback {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 5;
+  max-width: 420px;
+  padding: 12px 14px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.map-fallback p { margin: 0 0 6px; }
+.map-fallback p:last-child { margin-bottom: 0; }
+
+/* ── Device view ─────────────────────────────────────────────────────── */
+
+.device-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.device-header h2 { margin: 0 0 2px; font-size: 18px; font-family: var(--mono); }
+
+.device-badges { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+
+.badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  color: var(--text-dim);
+}
+
+.badge.is-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.badge.is-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.badge.is-off { color: var(--text-dim); }
+
+.subtabs { padding: 8px 16px; border-bottom: 1px solid var(--line); }
+
+.panel { display: none; padding: 16px; }
+.panel.is-active { display: block; }
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+/* ── Controls ────────────────────────────────────────────────────────── */
+
+.btn {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  padding: 7px 14px;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn:hover { filter: brightness(1.1); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+
+.btn-quiet { background: var(--line); color: var(--text); }
+.btn-danger { background: var(--danger); }
+
+label { color: var(--text-dim); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+label.check { cursor: pointer; }
+
+select, input[type="text"], input[type="number"] {
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  padding: 6px 8px;
+}
+
+.cmd-args { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.command-form { max-width: 780px; margin-bottom: 24px; }
+
+/* ── Wire tap ────────────────────────────────────────────────────────── */
+
+.wire {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.wire .frame {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.wire .frame:last-child { border-bottom: none; }
+.wire .dir { color: var(--text-dim); }
+.wire .dir.is-in { color: var(--ok); }
+.wire .dir.is-out { color: var(--accent); }
+.wire .hex { word-break: break-all; color: var(--text-dim); }
+.wire .decoded { white-space: pre-wrap; }
+.wire .warn { color: var(--warn); }
+
+.empty, .muted { color: var(--text-dim); }
+.empty { padding: 16px; margin: 0; }
+
+.dry-run {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  margin: 0 0 12px;
+}
+
+/* ── Tables and cards ────────────────────────────────────────────────── */
+
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th, .table td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line-soft); }
+.table th { color: var(--text-dim); font-weight: 500; }
+.table td.mono, .table td .mono { font-family: var(--mono); font-size: 12px; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+
+.card {
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.card .k { color: var(--text-dim); font-size: 12px; }
+.card .v { font-size: 20px; margin-top: 4px; }
+.card .v.mono { font-family: var(--mono); font-size: 15px; word-break: break-all; }
+
+.note { margin-top: 24px; }
+.note h3 { margin: 0 0 4px; font-size: 15px; }
+
+/* ── Alarms ──────────────────────────────────────────────────────────── */
+
+.alarm-feed { list-style: none; margin: 0; padding: 0 16px 16px; }
+
+.alarm-feed li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warn);
+  border-radius: 6px;
+  margin-bottom: 8px;
+  background: var(--bg-raised);
+}
+
+.alarm-feed li.is-severe { border-left-color: var(--danger); }
+.alarm-feed li.is-acked { opacity: 0.5; border-left-color: var(--line); }
+.alarm-feed .kind { font-weight: 600; }
+.alarm-feed .imei { font-family: var(--mono); font-size: 12px; color: var(--text-dim); }
+.alarm-feed .when { margin-left: auto; color: var(--text-dim); font-size: 12px; }
+
+/* ── Video ───────────────────────────────────────────────────────────── */
+
+.video-wrap { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+
+#video {
+  width: min(720px, 100%);
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+/* The five setup stages, so "the video didn't work" becomes a diagnosis
+   rather than a mystery. */
+.video-stages { min-width: 240px; font-size: 13px; }
+.video-stages .stage { display: flex; gap: 8px; padding: 5px 0; color: var(--text-dim); }
+.video-stages .stage.is-done { color: var(--ok); }
+.video-stages .stage.is-failed { color: var(--danger); }
+.video-stages .stage .t { margin-left: auto; font-family: var(--mono); font-size: 12px; }
+
+/* ── Toast and dialog ────────────────────────────────────────────────── */
+
+.toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 16px;
+  z-index: 50;
+}
+
+.toast.is-error { border-color: var(--danger); color: var(--danger); }
+
+dialog {
+  background: var(--bg-raised);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+  max-width: 560px;
+}
+
+dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+dialog h3 { margin: 0 0 8px; }
