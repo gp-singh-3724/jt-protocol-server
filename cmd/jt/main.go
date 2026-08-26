@@ -24,7 +24,7 @@ var components = []struct {
 	{"console", "3", "operator UI: fleet map, device detail, wire tap"},
 	{"sim", "", "drive synthetic devices against a gateway"},
 	{"media", "", "JT/T 1078 ingest and frame relay"},
-	{"ftp-ingest", "5", "receive 0x9206 file uploads into object storage"},
+	{"ftp-ingest", "", "receive 0x9206 file uploads into object storage"},
 	{"attach-ingest", "6", "receive active-safety alarm attachments"},
 	{"smsgw", "3", "dispatch SMS commands via the carrier API"},
 }
@@ -46,6 +46,8 @@ func main() {
 		fail(runSim(os.Args[2:]))
 	case "media":
 		fail(runMedia(os.Args[2:]))
+	case "ftp-ingest":
+		fail(runFTPIngest(os.Args[2:]))
 	default:
 		for _, c := range components {
 			if c.name == cmd {
