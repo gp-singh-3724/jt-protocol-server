@@ -1,0 +1,25 @@
+JT/T 808-2019 heartbeat. Header only, empty body.
+
+Origin: hand-built from the standard, computed independently of this codec.
+
+-- frame.hex --
+7e 00 02 40 00 01 00 00 08 61 23 45 67 89 01 23
+00 07 87 7e
+
+-- want.json --
+{
+  "body": {},
+  "header": {
+    "MsgID": 2,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 7,
+    "Encryption": 0,
+    "BodyLen": 0,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

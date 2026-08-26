@@ -1,0 +1,34 @@
+JT/T 808-2019 RetransmitSubpackage, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 80 03 40 09 01 00 00 08 61 23 45 67 89 01 23
+00 01 03 84 03 00 02 00 05 00 06 8c 7e
+
+-- want.json --
+{
+  "body": {
+    "OriginalSerial": 900,
+    "Indices": [
+      2,
+      5,
+      6
+    ]
+  },
+  "header": {
+    "MsgID": 32771,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 9,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

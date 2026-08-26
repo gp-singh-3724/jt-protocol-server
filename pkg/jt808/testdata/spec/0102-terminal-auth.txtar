@@ -1,0 +1,34 @@
+JT/T 808-2019 TerminalAuth, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 01 02 40 2f 01 00 00 08 61 23 45 67 89 01 23
+00 01 0b 41 55 54 48 2d 39 46 33 43 32 31 38 36
+31 32 33 34 35 36 37 38 39 30 31 32 33 32 2e 33
+2e 31 31 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 b3 7e
+
+-- want.json --
+{
+  "body": {
+    "AuthCode": "AUTH-9F3C21",
+    "IMEI": "861234567890123",
+    "SoftwareVersion": "2.3.11"
+  },
+  "header": {
+    "MsgID": 258,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 47,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

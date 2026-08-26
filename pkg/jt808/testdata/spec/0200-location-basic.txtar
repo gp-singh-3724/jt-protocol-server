@@ -1,0 +1,40 @@
+JT/T 808-2019 location report, no alarms, ACC on and positioned.
+
+Origin: hand-built from the standard; the byte sequence was computed
+independently of this codec, so it validates rather than merely pins.
+
+Reads as: IMEI 861234567890123, serial 123, lat 31.234567 N, lon 121.456789 E,
+altitude 50 m, speed 60.0 km/h, heading 90, 2026-08-26 14:30:00 UTC+8.
+
+-- frame.hex --
+7e 02 00 40 1c 01 00 00 08 61 23 45 67 89 01 23
+00 7b 00 00 00 00 00 00 00 03 01 dc 9a 07 07 3d
+48 95 00 32 02 58 00 5a 26 08 26 14 30 00 5d 7e
+
+-- want.json --
+{
+  "body": {
+    "Alarm": 0,
+    "Status": 3,
+    "LatRaw": 31234567,
+    "LonRaw": 121456789,
+    "Altitude": 50,
+    "SpeedDeci": 600,
+    "Heading": 90,
+    "Time": "2026-08-26T06:30:00Z",
+    "Extras": null
+  },
+  "header": {
+    "MsgID": 512,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 123,
+    "Encryption": 0,
+    "BodyLen": 28,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

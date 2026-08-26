@@ -1,0 +1,32 @@
+JT/T 808-2019 TextMessage, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 83 00 40 18 01 00 00 08 61 23 45 67 89 01 23
+00 01 04 01 53 70 65 65 64 69 6e 67 3a 20 72 65
+64 75 63 65 20 74 6f 20 36 30 3d 7e
+
+-- want.json --
+{
+  "body": {
+    "Flags": 4,
+    "Type": 1,
+    "Text": "Speeding: reduce to 60"
+  },
+  "header": {
+    "MsgID": 33536,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 24,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

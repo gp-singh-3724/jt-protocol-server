@@ -16,8 +16,7 @@ build:
 
 ## gen: regenerate message registry and protocol docs from messages.yaml
 gen:
-	@echo "make gen: not implemented yet — arrives in phase 1 with messages.yaml."
-	@exit 1
+	@go run ./tools/gen
 
 ## capacity: regenerate capacity and cost docs
 capacity:

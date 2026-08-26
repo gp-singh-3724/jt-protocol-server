@@ -1,0 +1,32 @@
+JT/T 808-2019 TerminalRegisterResp, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 81 00 40 0e 01 00 00 08 61 23 45 67 89 01 23
+00 01 00 01 00 41 55 54 48 2d 39 46 33 43 32 31
+24 7e
+
+-- want.json --
+{
+  "body": {
+    "AckSerial": 1,
+    "Result": 0,
+    "AuthCode": "AUTH-9F3C21"
+  },
+  "header": {
+    "MsgID": 33024,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 14,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

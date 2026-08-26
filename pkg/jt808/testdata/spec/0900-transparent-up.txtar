@@ -1,0 +1,31 @@
+JT/T 808-2019 TransparentUp, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 09 00 40 11 01 00 00 08 61 23 45 67 89 01 23
+00 01 f0 53 44 3a 4f 4b 3b 46 52 45 45 3d 34 31
+32 47 42 62 7e
+
+-- want.json --
+{
+  "body": {
+    "Channel": 240,
+    "Payload": "U0Q6T0s7RlJFRT00MTJHQg=="
+  },
+  "header": {
+    "MsgID": 2304,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 17,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

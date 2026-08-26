@@ -1,0 +1,281 @@
+# Single source of truth for JT/T 808 message IDs.
+#
+# `make gen` reads this file and produces:
+#   pkg/jt808/msgid_gen.go                            constants, String(), metadata
+#   docs/02-protocol/jt808/GENERATED-message-index.md the reference table
+#
+# Nothing else declares a message ID. Adding a message means adding an entry
+# here, running `make gen`, writing body_<hex>_<name>.go, and adding a fixture.
+#
+# dir:        up   = terminal to platform (0x0xxx, 0x1xxx)
+#             down = platform to terminal (0x8xxx, 0x9xxx)
+# family:     808 | 1078 | jsatl
+# subpackage: whether this message is commonly split across frames
+# status:     implemented | planned
+# ack:        the message ID that acknowledges this one, if not the general response
+
+messages:
+  # --- session lifecycle ---
+  - id: 0x0001
+    name: TerminalGeneralResp
+    dir: up
+    family: 808
+    status: implemented
+    note: Universal acknowledgement from terminal to platform.
+
+  - id: 0x8001
+    name: PlatformGeneralResp
+    dir: down
+    family: 808
+    status: implemented
+    note: Universal acknowledgement from platform to terminal.
+
+  - id: 0x0002
+    name: Heartbeat
+    dir: up
+    family: 808
+    status: implemented
+    note: Empty body. The most frequent message on the wire after 0x0200.
+
+  - id: 0x0003
+    name: TerminalLogout
+    dir: up
+    family: 808
+    status: implemented
+
+  - id: 0x0100
+    name: TerminalRegister
+    dir: up
+    family: 808
+    status: implemented
+    ack: 0x8100
+    note: >
+      Field widths differ between 2013 and 2019: manufacturer 5 vs 11 bytes,
+      model 20 vs 30, terminal id 7 vs 30. Decoding with the wrong widths reads
+      the plate colour out of the middle of the model string.
+
+  - id: 0x8100
+    name: TerminalRegisterResp
+    dir: down
+    family: 808
+    status: implemented
+    note: Carries the auth code the terminal presents at 0x0102.
+
+  - id: 0x0102
+    name: TerminalAuth
+    dir: up
+    family: 808
+    status: implemented
+    note: >
+      2019 adds an explicit auth-code length prefix plus IMEI[15] and
+      software version[20]; 2013 carries a bare auth code string.
+
+  - id: 0x8003
+    name: RetransmitSubpackage
+    dir: down
+    family: 808
+    status: implemented
+    note: Platform asks the terminal to resend specific missing sub-packages.
+
+  # --- location ---
+  - id: 0x0200
+    name: LocationReport
+    dir: up
+    family: 808
+    status: implemented
+    note: The highest-volume message. 28-byte fixed part plus a TLV extension list.
+
+  - id: 0x0201
+    name: LocationQueryResp
+    dir: up
+    family: 808
+    status: implemented
+
+  - id: 0x8201
+    name: LocationQuery
+    dir: down
+    family: 808
+    status: implemented
+    ack: 0x0201
+
+  - id: 0x8202
+    name: TrackingControl
+    dir: down
+    family: 808
+    status: implemented
+    note: Temporary position-tracking interval and duration.
+
+  - id: 0x0704
+    name: BulkLocationUpload
+    dir: up
+    family: 808
+    subpackage: true
+    status: implemented
+    note: >
+      Blind-spot replay after a network outage. Hundreds of positions in one
+      sub-packaged message — a real memory-pressure source.
+
+  # --- parameters and control ---
+  - id: 0x8103
+    name: SetParams
+    dir: down
+    family: 808
+    status: implemented
+    note: Parameter IDs are heavily vendor-extended above 0xF000.
+
+  - id: 0x8104
+    name: QueryParams
+    dir: down
+    family: 808
+    status: implemented
+    ack: 0x0104
+
+  - id: 0x0104
+    name: QueryParamsResp
+    dir: up
+    family: 808
+    status: implemented
+
+  - id: 0x8105
+    name: TerminalControl
+    dir: down
+    family: 808
+    status: implemented
+    note: Reboot, factory reset, shutdown, and the OTA trigger.
+
+  - id: 0x8300
+    name: TextMessage
+    dir: down
+    family: 808
+    status: implemented
+    note: GBK-encoded text for the driver display.
+
+  # --- multimedia ---
+  - id: 0x0800
+    name: MultimediaEvent
+    dir: up
+    family: 808
+    status: implemented
+
+  - id: 0x0801
+    name: MultimediaUpload
+    dir: up
+    family: 808
+    subpackage: true
+    status: implemented
+    ack: 0x8800
+    note: Carries snapshot JPEG payloads. Volume driver — see admission control.
+
+  - id: 0x8800
+    name: MultimediaUploadResp
+    dir: down
+    family: 808
+    status: implemented
+
+  - id: 0x8801
+    name: CameraShot
+    dir: down
+    family: 808
+    status: implemented
+    note: Immediate snapshot command; also drives periodic capture.
+
+  # --- passthrough ---
+  - id: 0x0900
+    name: TransparentUp
+    dir: up
+    family: 808
+    status: implemented
+    note: >
+      Where vendor-specific data lives, including SD card health and SIM
+      ICCID/MSISDN, neither of which has a standard message.
+
+  - id: 0x8900
+    name: TransparentDown
+    dir: down
+    family: 808
+    status: implemented
+
+  # --- JT/T 1078 audio/video signalling (rides the 808 connection) ---
+  - id: 0x1003
+    name: AVAttributes
+    dir: up
+    family: 1078
+    status: planned
+
+  - id: 0x9101
+    name: AVLiveRequest
+    dir: down
+    family: 1078
+    status: planned
+    note: Hands the terminal a relay address. Stream type 1 (sub-stream) is our default.
+
+  - id: 0x9102
+    name: AVLiveControl
+    dir: down
+    family: 1078
+    status: planned
+
+  - id: 0x9201
+    name: PlaybackRequest
+    dir: down
+    family: 1078
+    status: planned
+
+  - id: 0x9202
+    name: PlaybackControl
+    dir: down
+    family: 1078
+    status: planned
+
+  - id: 0x9205
+    name: QueryResourceList
+    dir: down
+    family: 1078
+    status: planned
+    ack: 0x1205
+
+  - id: 0x1205
+    name: AVResourceList
+    dir: up
+    family: 1078
+    subpackage: true
+    status: planned
+
+  - id: 0x9206
+    name: FileUploadRequest
+    dir: down
+    family: 1078
+    status: planned
+    note: Instructs the terminal to push recordings to an FTP target.
+
+  - id: 0x1206
+    name: FileUploadComplete
+    dir: up
+    family: 1078
+    status: planned
+
+  # --- T/JSATL12 active safety (ADAS/DSM) ---
+  - id: 0x9208
+    name: AttachmentUploadCommand
+    dir: down
+    family: jsatl
+    status: planned
+    note: Directs the terminal to a separate attachment-upload server.
+
+  - id: 0x1210
+    name: AttachmentInfo
+    dir: up
+    family: jsatl
+    status: planned
+
+  - id: 0x1211
+    name: AttachmentFileInfo
+    dir: up
+    family: jsatl
+    status: planned
+
+  - id: 0x1212
+    name: AttachmentFileComplete
+    dir: up
+    family: jsatl
+    status: planned
