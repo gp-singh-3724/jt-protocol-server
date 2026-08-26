@@ -23,7 +23,7 @@ var components = []struct {
 	{"media", "", "JT/T 1078 ingest and frame relay"},
 	{"ftp-ingest", "", "receive 0x9206 file uploads into object storage"},
 	{"attach-ingest", "", "receive active-safety alarm attachments"},
-	{"worker", "not built", "consume events into ClickHouse and Postgres"},
+	{"worker", "", "consume events into ClickHouse and Postgres"},
 	{"api", "not built", "REST and WebSocket surface for the console"},
 	{"console", "not built", "operator UI: fleet map, device detail, wire tap"},
 	{"smsgw", "library only", "dispatch SMS commands via the carrier API"},
@@ -50,6 +50,8 @@ func main() {
 		fail(runFTPIngest(os.Args[2:]))
 	case "attach-ingest":
 		fail(runAttachIngest(os.Args[2:]))
+	case "worker":
+		fail(runWorker(os.Args[2:]))
 	default:
 		for _, c := range components {
 			if c.name == cmd {
