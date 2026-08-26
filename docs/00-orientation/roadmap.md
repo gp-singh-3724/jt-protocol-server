@@ -20,10 +20,14 @@ What exists, what does not, and what has to happen before any of it faces a real
 | 11 | Console: fleet map, device detail, wire tap, command console with byte preview, live video, alarm feed, health |
 | 12 | Local stack: compose for the backing services, `jt stack` for the components, container image, CI and nightly fuzzing |
 | 13 | Health, readiness and statistics on every component; `jt loadtest` with numeric pass criteria |
+| 14 | The rest of the JT/T 808 message set — 67 identifiers — plus geofencing, over-the-air upgrade, stored-media retrieval, driver identity and terminal attributes, each reachable from the API and the console |
 
-Thirty-seven message identifiers are implemented, every one with a fixture. Three of those fixtures carry bytes computed independently of this codec; the rest are generated specimens.
+Sixty-seven message identifiers are implemented, every one with a fixture and
+therefore a fuzz seed, and every uplink message is handled by the session
+machine rather than refused. Three of those fixtures carry bytes computed independently of this codec; the rest are generated specimens.
 
-`jt help` lists every component. All of them run.
+`jt help` lists every component. All of them run, and `make demo` runs all seven
+at once against a simulated fleet.
 
 ## Measured, not estimated
 
@@ -68,7 +72,12 @@ In rough order of what would hurt most if skipped:
 
 1. **Get one device of each variant onto a bench.** Everything up to that point is tested against a reading of the standard, which is a hypothesis. Capture frames, promote them into `testdata/capture/`, and let them start seeding the fuzzer.
 2. **Install a container runtime** and build the integration tier. There is none on the current machine, so nothing has been tested against real Redis, Kafka or ClickHouse.
-3. **Remeasure the per-connection memory budget on the deployment platform,** with Kafka and Redis attached and at a full shard of 12,500. The figure in `assumptions.yaml` is now measured rather than guessed, but it was measured on the wrong machine under the wrong conditions and is a floor.
-4. **Establish the relay's real stream capacity.** `media.streams_per_relay` is still a guess, and unlike the connection budget nothing has measured it.
-5. **Raise `net.core.somaxconn`** on any host that will take a connection ramp. The default cost 8% of a fleet in testing, and it fails in a way that leaves every application counter looking healthy.
-6. **Recalibrate the fleet-behaviour alert thresholds** after two weeks of baseline. Trucks parked in basements are legitimately offline.
+3. **Confirm what a terminal actually names its attachment files.** Manifests
+   are indexed by declared filename because the attachment connection carries
+   nothing else, and two vehicles claiming one name inside a window resolve to
+   neither. How often that happens depends entirely on the vendor's naming
+   scheme, which is unknown.
+4. **Remeasure the per-connection memory budget on the deployment platform,** with Kafka and Redis attached and at a full shard of 12,500. The figure in `assumptions.yaml` is now measured rather than guessed, but it was measured on the wrong machine under the wrong conditions and is a floor.
+5. **Establish the relay's real stream capacity.** `media.streams_per_relay` is still a guess, and unlike the connection budget nothing has measured it.
+6. **Raise `net.core.somaxconn`** on any host that will take a connection ramp. The default cost 8% of a fleet in testing, and it fails in a way that leaves every application counter looking healthy.
+7. **Recalibrate the fleet-behaviour alert thresholds** after two weeks of baseline. Trucks parked in basements are legitimately offline.

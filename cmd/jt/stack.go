@@ -111,6 +111,24 @@ func runStack(args []string) error {
 			readyTCP: "127.0.0.1:9103",
 		},
 		{
+			name: "ftp-ingest",
+			args: concat([]string{
+				"ftp-ingest", "-addr", "127.0.0.1:2121",
+				"-admin-addr", "127.0.0.1:9106",
+				"-root", "var/uploads",
+			}, common),
+			readyTCP: "127.0.0.1:9106",
+		},
+		{
+			name: "attach-ingest",
+			args: concat([]string{
+				"attach-ingest", "-addr", "127.0.0.1:7900",
+				"-admin-addr", "127.0.0.1:9107",
+				"-root", "var/attachments",
+			}, opt("-redis", *redisAddr), common),
+			readyTCP: "127.0.0.1:9107",
+		},
+		{
 			name: "api",
 			args: concat([]string{"api", "-addr", "127.0.0.1:8080", "-admin-addr", "127.0.0.1:9104"},
 				opt("-postgres", *postgres), opt("-clickhouse", *clickhouse),
@@ -408,7 +426,9 @@ stack: %s
   gateway      127.0.0.1:7611   (JT/T 808 over TCP)
   media        127.0.0.1:7800   (JT/T 1078 ingest)
   wire log     var/wire.jsonl
-  admin        127.0.0.1:9101-9105  (worker, gateway, media, api, console)
+  ftp ingest   127.0.0.1:2121   (0x9206 file uploads)
+  attachments  127.0.0.1:7900   (active-safety evidence)
+  admin        127.0.0.1:9101-9107
                /healthz  /readyz  /stats
 
 Ctrl-C stops everything.

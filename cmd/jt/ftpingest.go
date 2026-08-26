@@ -27,6 +27,8 @@ func runFTPIngest(args []string) error {
 	maxFile := fs.Int64("max-file-bytes", 512<<20, "per-upload size ceiling")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
 	logFormat := fs.String("log-format", "json", "json or text")
+	adminAddr := fs.String("admin-addr", ":9090", "health and statistics address; empty disables it")
+	pprofOn := fs.Bool("pprof", false, "expose profiling endpoints on the admin address")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -66,6 +68,13 @@ func runFTPIngest(args []string) error {
 	ctx, stop := app.SignalContext(context.Background())
 	defer stop()
 
+	admin := app.NewAdmin(app.AdminConfig{Addr: *adminAddr, Pprof: *pprofOn}, log)
+	admin.Stat("ftp", func() any {
+		uploads, rejected, bytes := srv.Stats()
+		return map[string]any{"uploads": uploads, "rejected": rejected, "bytes": bytes}
+	})
+	stopAdvertising, closeAdmin := admin.Serve(ctx)
+
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ctx) }()
 
@@ -82,6 +91,8 @@ func runFTPIngest(args []string) error {
 	fmt.Fprintf(os.Stderr, "ftp-ingest: %d uploads, %d rejected, %d bytes\n", uploads, rejected, bytes)
 
 	return app.Shutdown(ctx, log, 30*time.Second,
+		stopAdvertising,
 		app.Step{Name: "close-ftp-ingest", Do: srv.Close},
+		closeAdmin,
 	)
 }
