@@ -136,7 +136,18 @@ type Delivery struct {
 // re-sent.
 func (r *Router) Consume(ctx context.Context, gatewayID string, handle func(Delivery)) error {
 	stream := r.stream(gatewayID)
-	lastID := "$" // only commands issued after this instance started listening
+
+	// Resolve the starting position once, to a concrete entry identifier.
+	//
+	// Reading from "$" on every iteration would look equivalent and is not: it
+	// means "whatever the end is now", so a command written between two
+	// blocking reads is skipped entirely. That window is small with a real
+	// broker and it is never zero, and a silently dropped command is exactly
+	// what this transport exists to prevent.
+	lastID := "0-0"
+	if entries, err := r.client.XRevRangeN(ctx, stream, "+", "-", 1).Result(); err == nil && len(entries) > 0 {
+		lastID = entries[0].ID
+	}
 
 	for {
 		select {

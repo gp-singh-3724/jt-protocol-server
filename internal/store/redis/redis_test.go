@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strconv"
 	"testing"
 	"time"
 
@@ -202,8 +203,8 @@ func TestRouterDeliversToTheOwningInstance(t *testing.T) {
 		_ = consumer.Stop(stopCtx)
 	}()
 
-	// Give the consumer a moment to establish its read position, since it
-	// starts from "$" — only commands issued after it began listening.
+	// Give the consumer a moment to resolve its starting position before the
+	// first command is written.
 	time.Sleep(100 * time.Millisecond)
 
 	cmd := &command.Command{
@@ -290,4 +291,57 @@ func TestRouterRejectsUnroutableCommands(t *testing.T) {
 			t.Error("Route() accepted a command with no body")
 		}
 	})
+}
+
+// TestRouterDoesNotSkipCommandsBetweenReads covers the bug that starting from
+// "$" introduces: that identifier means "whatever the end is now", so it
+// re-resolves on every blocking read and a command written in the gap between
+// two reads is skipped entirely.
+//
+// The consumer here uses a very short block window, which widens that gap until
+// it is reliably observable.
+func TestRouterDoesNotSkipCommandsBetweenReads(t *testing.T) {
+	_, client := newRedis(t)
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router := redisstore.NewRouter(client, redisstore.RouterOptions{
+		BlockFor: 10 * time.Millisecond, Logger: quiet,
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	const total = 25
+	received := make(chan string, total*2)
+	consumer := router.StartConsumer(ctx, gatewayID, func(d redisstore.Delivery) {
+		received <- d.CommandID
+	})
+	defer func() {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Second)
+		defer stopCancel()
+		_ = consumer.Stop(stopCtx)
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	for i := range total {
+		cmd := &command.Command{
+			ID: "cmd-" + strconv.Itoa(i), Device: device, MsgID: jt808.MsgQueryParams,
+			Body: &jt808.QueryParams{}, IssuedAt: time.Now(),
+		}
+		if err := router.Route(ctx, gatewayID, cmd); err != nil {
+			t.Fatalf("Route(%d) error = %v", i, err)
+		}
+		// Pause between sends so most land while the consumer is between reads.
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	seen := map[string]bool{}
+	deadline := time.After(5 * time.Second)
+	for len(seen) < total {
+		select {
+		case id := <-received:
+			seen[id] = true
+		case <-deadline:
+			t.Fatalf("received %d of %d commands; the rest were skipped between reads", len(seen), total)
+		}
+	}
 }
