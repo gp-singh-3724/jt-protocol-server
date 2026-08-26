@@ -10,6 +10,7 @@ package blob
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -238,7 +239,54 @@ func (d *Dir) Put(_ context.Context, key string, r io.Reader, meta map[string]st
 	if err != nil {
 		return Object{}, fmt.Errorf("blob: write %s: %w", key, err)
 	}
+	if err := d.writeMeta(full, meta); err != nil {
+		return Object{}, err
+	}
 	return Object{Key: key, Size: n, StoredAt: d.now(), Meta: maps.Clone(meta)}, nil
+}
+
+// metaSuffix names the sidecar holding an object's attributes.
+//
+// S3 carries metadata on the object itself. A filesystem does not, short of
+// extended attributes, which are not portable and are silently dropped by
+// several copy tools. A sidecar is visible, survives a copy, and is trivially
+// inspectable — which for the store that backs local development is worth more
+// than elegance.
+//
+// Losing metadata is not cosmetic: a firmware image whose version and
+// manufacturer are gone is an unidentifiable blob that cannot be safely sent
+// to anything.
+const metaSuffix = ".meta.json"
+
+func (d *Dir) writeMeta(full string, meta map[string]string) error {
+	if len(meta) == 0 {
+		// Nothing to record. Any sidecar from a previous Put of this key is
+		// removed, so an overwrite cannot inherit stale attributes.
+		if err := os.Remove(full + metaSuffix); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("blob: clear metadata: %w", err)
+		}
+		return nil
+	}
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return fmt.Errorf("blob: encode metadata: %w", err)
+	}
+	if err := os.WriteFile(full+metaSuffix, raw, 0o600); err != nil {
+		return fmt.Errorf("blob: write metadata: %w", err)
+	}
+	return nil
+}
+
+func (d *Dir) readMeta(full string) map[string]string {
+	raw, err := os.ReadFile(full + metaSuffix) //nolint:gosec // G304: root-confined by resolve
+	if err != nil {
+		return nil
+	}
+	var meta map[string]string
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return nil
+	}
+	return meta
 }
 
 // Get implements [Store].
@@ -275,7 +323,7 @@ func (d *Dir) Stat(_ context.Context, key string) (Object, error) {
 		}
 		return Object{}, err
 	}
-	return Object{Key: key, Size: fi.Size(), StoredAt: fi.ModTime()}, nil
+	return Object{Key: key, Size: fi.Size(), StoredAt: fi.ModTime(), Meta: d.readMeta(full)}, nil
 }
 
 // List implements [Store].
@@ -294,10 +342,16 @@ func (d *Dir) List(_ context.Context, prefix string, limit int) ([]Object, error
 			return nil //nolint:nilerr // deliberately skipping an unrelated path
 		}
 		key := filepath.ToSlash(rel)
+		// A sidecar is an implementation detail of this store, not an object.
+		if strings.HasSuffix(key, metaSuffix) {
+			return nil
+		}
 		if !strings.HasPrefix(key, prefix) {
 			return nil
 		}
-		out = append(out, Object{Key: key, Size: fi.Size(), StoredAt: fi.ModTime()})
+		out = append(out, Object{
+			Key: key, Size: fi.Size(), StoredAt: fi.ModTime(), Meta: d.readMeta(p),
+		})
 		return nil
 	})
 	if err != nil {
@@ -317,6 +371,11 @@ func (d *Dir) Delete(_ context.Context, key string) error {
 		return err
 	}
 	if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	// The sidecar goes with it, or the next Put of the same key inherits the
+	// deleted object's attributes.
+	if err := os.Remove(full + metaSuffix); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil

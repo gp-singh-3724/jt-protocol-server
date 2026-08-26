@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"time"
 
@@ -47,7 +48,7 @@ func (s *Server) handleIssueCommand(w http.ResponseWriter, r *http.Request) {
 	}
 
 	device := jtid.CanonicalID(r.PathValue("imei"))
-	body, err := buildCommand(req)
+	body, err := s.buildCommandFor(r.Context(), req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -152,6 +153,20 @@ func (s *Server) handleDeviceCommands(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"commands": out, "count": len(out)})
 }
 
+// buildCommandFor builds a command, reaching for storage only where a command
+// needs it.
+//
+// Everything except an upgrade is a pure function of the request, which is what
+// lets the dry run show exact bytes without touching anything. An upgrade
+// carries a firmware image that cannot travel in a JSON field, so it is fetched
+// from the firmware store by digest.
+func (s *Server) buildCommandFor(ctx context.Context, req commandRequest) (jt808.Body, error) {
+	if req.Type == "upgrade" {
+		return s.buildUpgrade(ctx, req.Args)
+	}
+	return buildCommand(req)
+}
+
 // buildCommand turns a console request into a protocol message.
 //
 // The accepted set is explicit rather than reflective. A generic
@@ -223,6 +238,120 @@ func buildCommand(req commandRequest) (jt808.Body, error) {
 			ID: jt808.ParamMainServerAddr, Value: []byte(addr),
 		}}}, nil
 
+	// --- what the device is ---
+
+	case "query-attributes":
+		// The requirement documents' "Request Info": firmware, hardware and
+		// the SIM's ICCID, which is the only place the ICCID is available.
+		return &jt808.QueryAttributes{}, nil
+
+	case "query-driver":
+		return &jt808.QueryDriverIdentity{}, nil
+
+	case "link-check":
+		// Answered by a general response. A TCP socket that has lost its path
+		// stays open and writable for a long time; this is the only way to
+		// find out whether anything is still at the other end.
+		return &jt808.LinkDetection{}, nil
+
+	case "query-av-attributes":
+		return &jt808.QueryAVAttributes{}, nil
+
+	case "query-param":
+		// A named subset rather than everything. A full parameter dump from
+		// 100,000 terminals is a lot of bytes to move to read one interval.
+		ids, err := uint32ListArg(req.Args, "ids")
+		if err != nil {
+			return nil, err
+		}
+		return &jt808.QuerySpecificParams{IDs: ids}, nil
+
+	// --- alarms ---
+
+	case "confirm-alarm":
+		// An SOS press latches until the platform confirms it. Without this
+		// the vehicle stays in alarm and every later position carries the bit.
+		types, err := uint32Arg(req.Args, "types", jt808.ConfirmEmergency)
+		if err != nil {
+			return nil, err
+		}
+		serial, err := uint16Arg(req.Args, "alarm_serial", 0)
+		if err != nil {
+			return nil, err
+		}
+		return &jt808.AlarmConfirm{AckSerial: serial, Types: types}, nil
+
+	// --- stored media ---
+
+	case "media-index":
+		sel, err := buildMediaSelection(req.Args)
+		if err != nil {
+			return nil, err
+		}
+		return sel, nil
+
+	case "media-upload":
+		id, err := uint32Arg(req.Args, "media_id", 0)
+		if err != nil {
+			return nil, err
+		}
+		if id == 0 {
+			return nil, errors.New("media-upload needs a media_id")
+		}
+		return &jt808.SingleMediaUpload{MediaID: id, Delete: deleteFlag(req.Args)}, nil
+
+	case "media-upload-range":
+		sel, err := buildMediaSelection(req.Args)
+		if err != nil {
+			return nil, err
+		}
+		return &jt808.StoredMediaUpload{Selection: *sel, Delete: deleteFlag(req.Args)}, nil
+
+	case "record-audio":
+		duration, err := uint16Arg(req.Args, "duration_sec", 60)
+		if err != nil {
+			return nil, err
+		}
+		return &jt808.RecordStart{
+			Command: jt808.RecordBegin, DurationSec: duration,
+			Disposition: jt808.RecordSaveToCard, SampleRate: jt808.SampleRate8k,
+		}, nil
+
+	case "stop-record-audio":
+		return &jt808.RecordStart{Command: jt808.RecordStop}, nil
+
+	// --- geofencing ---
+
+	case "set-geofence":
+		return buildCircularGeofence(req.Args)
+
+	case "delete-geofence":
+		ids, err := uint32ListArg(req.Args, "ids")
+		if err != nil {
+			return nil, err
+		}
+		// An empty list deletes every circular area, which IsDestructive
+		// recognises and the confirmation gate then requires.
+		return &jt808.DeleteCircularArea{IDs: ids}, nil
+
+	case "query-geofences":
+		return &jt808.QueryAreaOrRoute{Shape: jt808.ShapeCircular}, nil
+
+	// --- recordings and playback ---
+
+	case "list-recordings":
+		return buildResourceQuery(req.Args)
+
+	case "playback":
+		return buildPlayback(req.Args)
+
+	case "stop-playback":
+		channel, err := uint8Arg(req.Args, "channel", 1)
+		if err != nil {
+			return nil, err
+		}
+		return &jt808.PlaybackControl{Channel: channel, Control: jt808.PlaybackStop}, nil
+
 	case "live-view":
 		return buildLiveView(req.Args)
 
@@ -238,6 +367,242 @@ func buildCommand(req commandRequest) (jt808.Body, error) {
 	default:
 		return nil, fmt.Errorf("unknown command type %q", req.Type)
 	}
+}
+
+// uint32ListArg reads a JSON array of numbers.
+func uint32ListArg(args map[string]any, name string) ([]uint32, error) {
+	raw, ok := args[name]
+	if !ok {
+		return nil, nil
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be a list of numbers", name)
+	}
+	out := make([]uint32, 0, len(list))
+	for _, v := range list {
+		f, ok := v.(float64)
+		if !ok || f < 0 || f > math.MaxUint32 {
+			return nil, fmt.Errorf("%s contains a value that is not a 32-bit number", name)
+		}
+		out = append(out, uint32(f))
+	}
+	return out, nil
+}
+
+// floatArg reads a required number, which for coordinates is signed.
+func floatArg(args map[string]any, name string) (float64, error) {
+	raw, ok := args[name]
+	if !ok {
+		return 0, fmt.Errorf("%s is required", name)
+	}
+	f, ok := raw.(float64)
+	if !ok {
+		return 0, fmt.Errorf("%s must be a number", name)
+	}
+	return f, nil
+}
+
+// timeWindowArg reads "from" and "to" as RFC 3339 timestamps.
+//
+// Defaulting to the last hour rather than to all of time: an unbounded query
+// against a 512 GB card returns an index nobody can use, over a 4G link that
+// is also carrying video.
+func timeWindowArg(args map[string]any) (from, to time.Time, err error) {
+	parse := func(name string, fallback time.Time) (time.Time, error) {
+		raw, ok := args[name]
+		if !ok {
+			return fallback, nil
+		}
+		str, ok := raw.(string)
+		if !ok {
+			return time.Time{}, fmt.Errorf("%s must be an RFC 3339 timestamp", name)
+		}
+		t, parseErr := time.Parse(time.RFC3339, str)
+		if parseErr != nil {
+			return time.Time{}, fmt.Errorf("%s is not a valid RFC 3339 timestamp", name)
+		}
+		return t, nil
+	}
+	now := time.Now().UTC()
+	if to, err = parse("to", now); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if from, err = parse("from", to.Add(-time.Hour)); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if !from.Before(to) {
+		return time.Time{}, time.Time{}, errors.New("from must be before to")
+	}
+	return from, to, nil
+}
+
+// buildResourceQuery asks a terminal what it has recorded in a window.
+//
+// This is the first half of evidence retrieval: the answer is 0x1205, an index
+// of what exists, from which one recording is chosen and uploaded. Asking for
+// the upload directly means guessing what is there.
+func buildResourceQuery(args map[string]any) (jt808.Body, error) {
+	channel, err := uint8Arg(args, "channel", 0)
+	if err != nil {
+		return nil, err
+	}
+	from, to, err := timeWindowArg(args)
+	if err != nil {
+		return nil, err
+	}
+	alarms, err := uint32Arg(args, "alarm_filter", 0)
+	if err != nil {
+		return nil, err
+	}
+	return &jt808.QueryResourceList{
+		Channel: channel, Start: from, End: to,
+		AlarmFilter: uint64(alarms),
+		MediaType:   jt808.AVAudioVideo, StreamType: jt808.StreamSub,
+		Storage: jt808.StorageMain,
+	}, nil
+}
+
+// buildPlayback streams a stored recording to the media relay.
+func buildPlayback(args map[string]any) (jt808.Body, error) {
+	channel, err := uint8Arg(args, "channel", 1)
+	if err != nil {
+		return nil, err
+	}
+	addr, err := stringArg(args, "relay_address")
+	if err != nil {
+		return nil, err
+	}
+	port, err := uint16Arg(args, "relay_port", 7800)
+	if err != nil {
+		return nil, err
+	}
+	from, to, err := timeWindowArg(args)
+	if err != nil {
+		return nil, err
+	}
+	speed, err := uint8Arg(args, "speed", 0)
+	if err != nil {
+		return nil, err
+	}
+
+	// Sub-stream by default, for the same reason live view is: egress is the
+	// dominant cost in this system, so the expensive choice is asked for.
+	stream := jt808.StreamSub
+	if v, ok := args["main_stream"].(bool); ok && v {
+		stream = jt808.StreamMain
+	}
+
+	return &jt808.PlaybackRequest{
+		ServerAddr: addr, TCPPort: port, Channel: channel,
+		MediaType: jt808.AVAudioVideo, StreamType: stream,
+		Storage: jt808.StorageMain, Multiplier: speed,
+		Start: from, End: to,
+	}, nil
+}
+
+// buildMediaSelection reads the type, channel, event and time window that
+// 0x8802 and 0x8803 share.
+func buildMediaSelection(args map[string]any) (*jt808.StoredMediaQuery, error) {
+	kind, err := uint8Arg(args, "kind", jt808.MediaKindVideo)
+	if err != nil {
+		return nil, err
+	}
+	channel, err := uint8Arg(args, "channel", jt808.ChannelAll)
+	if err != nil {
+		return nil, err
+	}
+	event, err := uint8Arg(args, "event", jt808.MediaEventAll)
+	if err != nil {
+		return nil, err
+	}
+	from, to, err := timeWindowArg(args)
+	if err != nil {
+		return nil, err
+	}
+	return &jt808.StoredMediaQuery{
+		Kind: kind, Channel: channel, Event: event, From: from, To: to,
+	}, nil
+}
+
+// deleteFlag reads the opt-in that turns an upload into a move.
+func deleteFlag(args map[string]any) uint8 {
+	if v, ok := args["delete"].(bool); ok && v {
+		return jt808.MediaDelete
+	}
+	return jt808.MediaKeep
+}
+
+// buildCircularGeofence assembles one circular area.
+//
+// Circular only, from this endpoint. Rectangles and polygons are in the codec
+// and are not worth a JSON shape until something asks for one: a console draws
+// a circle around a depot, and a polygon drawn through an API by hand is a
+// coordinate list nobody can check.
+func buildCircularGeofence(args map[string]any) (jt808.Body, error) {
+	id, err := uint32Arg(args, "id", 0)
+	if err != nil {
+		return nil, err
+	}
+	if id == 0 {
+		return nil, errors.New("set-geofence needs a non-zero id")
+	}
+	lat, err := floatArg(args, "latitude")
+	if err != nil {
+		return nil, err
+	}
+	lon, err := floatArg(args, "longitude")
+	if err != nil {
+		return nil, err
+	}
+	radius, err := uint32Arg(args, "radius_m", 200)
+	if err != nil {
+		return nil, err
+	}
+	name, _ := args["name"].(string)
+
+	attr := jt808.AreaAlarmPlatformEnter | jt808.AreaAlarmPlatformExit
+	// The coordinates on the wire are unsigned and the sign lives in the
+	// attribute bits. Getting this wrong puts the geofence on the other side
+	// of the equator with no error anywhere, so it is derived rather than
+	// asked for.
+	if lat < 0 {
+		attr |= jt808.AreaSouthLatitude
+	}
+	if lon < 0 {
+		attr |= jt808.AreaWestLongitude
+	}
+
+	speed, err := uint16Arg(args, "speed_limit_kph", 0)
+	if err != nil {
+		return nil, err
+	}
+	rule := jt808.AreaRule{Attr: attr, Name: name}
+	if speed > 0 {
+		rule.Attr |= jt808.AreaSpeedLimit
+		rule.MaxSpeed = speed
+		rule.NightMaxSpeed = speed
+		rule.OverspeedSec = 10
+	}
+
+	return &jt808.SetCircularArea{
+		Policy: jt808.AreaAppend,
+		Areas: []jt808.CircularArea{{
+			ID:           id,
+			Rule:         rule,
+			CentreLatRaw: degreesToRaw(lat),
+			CentreLonRaw: degreesToRaw(lon),
+			RadiusM:      radius,
+		}},
+	}, nil
+}
+
+// degreesToRaw converts signed degrees to the protocol's unsigned degrees × 10⁶.
+func degreesToRaw(d float64) uint32 {
+	if d < 0 {
+		d = -d
+	}
+	return uint32(d * 1e6)
 }
 
 func buildLiveView(args map[string]any) (jt808.Body, error) {

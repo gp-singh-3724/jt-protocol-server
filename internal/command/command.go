@@ -162,9 +162,15 @@ type correlationKey struct {
 // Used to decide retry policy, so it is deliberately conservative: anything
 // whose effect cannot be undone by sending it again counts.
 func IsDestructive(body jt808.Body) bool {
+	// A body that knows it is destructive says so. Asking beats a type switch
+	// here: the alternative is a list in this package that has to be extended
+	// every time a message is added, and the failure mode of forgetting is a
+	// fleet-wide "format SD card" that skipped its confirmation.
+	if d, ok := body.(interface{ Destructive() bool }); ok {
+		return d.Destructive()
+	}
+
 	switch b := body.(type) {
-	case *jt808.TerminalControl:
-		return b.Destructive()
 	case *jt808.SetParams:
 		// Changing the server address can strand a device permanently if it is
 		// wrong, which is as destructive as it gets in this system.

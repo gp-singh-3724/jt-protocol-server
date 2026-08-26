@@ -93,9 +93,12 @@ type Options struct {
 	Fleet     Fleet
 	Telemetry Telemetry
 	Commands  Commands
-	Tapper    Tapper
-	Hub       *Hub
-	Logger    *slog.Logger
+	// Firmware holds upgrade packages. Absent, the OTA endpoints return 503
+	// rather than pretending the feature exists.
+	Firmware FirmwareStore
+	Tapper   Tapper
+	Hub      *Hub
+	Logger   *slog.Logger
 }
 
 // Server is the HTTP surface.
@@ -165,6 +168,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/devices/{imei}/commands", s.handleIssueCommand)
 	s.mux.HandleFunc("POST /api/v1/devices/{imei}/tap", s.handleTap)
 	s.mux.HandleFunc("DELETE /api/v1/devices/{imei}/tap", s.handleUntap)
+	s.mux.HandleFunc("POST /api/v1/firmware", s.handleUploadFirmware)
+	s.mux.HandleFunc("GET /api/v1/firmware", s.handleListFirmware)
 	s.mux.HandleFunc("GET /api/v1/alarms", s.handleAlarms)
 	s.mux.HandleFunc("POST /api/v1/alarms/{id}/ack", s.handleAckAlarm)
 	s.mux.HandleFunc("GET /api/v1/stream", s.handleStream)
