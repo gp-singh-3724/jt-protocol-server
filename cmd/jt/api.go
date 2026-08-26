@@ -1,0 +1,128 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"strings"
+	"time"
+
+	goredis "github.com/redis/go-redis/v9"
+
+	"github.com/gurpreetsingh/jt-protocol-server/internal/app"
+	"github.com/gurpreetsingh/jt-protocol-server/internal/command"
+	"github.com/gurpreetsingh/jt-protocol-server/internal/httpapi"
+	"github.com/gurpreetsingh/jt-protocol-server/internal/store/ch"
+	"github.com/gurpreetsingh/jt-protocol-server/internal/store/pg"
+	redisstore "github.com/gurpreetsingh/jt-protocol-server/internal/store/redis"
+)
+
+// runAPI serves the HTTP surface the console and any integration reads.
+//
+// It issues commands but holds no device connections: it resolves a device to
+// the gateway instance that does, and routes the command there. That is why it
+// needs Redis even though it terminates nothing itself.
+func runAPI(args []string) error {
+	fs := flag.NewFlagSet("api", flag.ExitOnError)
+	addr := fs.String("addr", ":8080", "listen address")
+	postgres := fs.String("postgres", "", "Postgres DSN for fleet state")
+	clickhouse := fs.String("clickhouse", "", "comma-separated ClickHouse addresses for history")
+	chDatabase := fs.String("clickhouse-db", "jt", "ClickHouse database")
+	redisAddr := fs.String("redis", "", "Redis address for session lookup and command routing")
+	commandTimeout := fs.Duration("command-timeout", 30*time.Second, "how long to wait for a terminal to acknowledge")
+	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
+	logFormat := fs.String("log-format", "json", "json or text")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	log := app.Logger(*logLevel, *logFormat)
+	log.Warn("this surface has no authentication of its own",
+		"action", "deploy it behind an identity-aware proxy; see docs/04-operations/security.md")
+
+	ctx, stop := app.SignalContext(context.Background())
+	defer stop()
+
+	opts := httpapi.Options{Logger: log}
+	var shutdownSteps []app.Step
+
+	if *postgres != "" {
+		state, err := pg.New(ctx, *postgres)
+		if err != nil {
+			return err
+		}
+		if err := state.Ping(ctx); err != nil {
+			return fmt.Errorf("postgres unreachable: %w", err)
+		}
+		opts.Fleet = state
+		shutdownSteps = append(shutdownSteps, app.Step{
+			Name: "close-postgres", Do: func(context.Context) error { state.Close(); return nil },
+		})
+		log.Info("fleet state connected")
+	} else {
+		log.Warn("no --postgres given; fleet, device and alarm endpoints will return 503")
+	}
+
+	if *clickhouse != "" {
+		telemetry, err := ch.New(ch.Options{
+			Addrs: strings.Split(*clickhouse, ","), Database: *chDatabase,
+			Username: "default", Compression: true,
+		})
+		if err != nil {
+			return err
+		}
+		if err := telemetry.Ping(ctx); err != nil {
+			return fmt.Errorf("clickhouse unreachable: %w", err)
+		}
+		opts.Telemetry = telemetry
+		shutdownSteps = append(shutdownSteps, app.Step{
+			Name: "close-clickhouse", Do: func(context.Context) error { return telemetry.Close() },
+		})
+		log.Info("telemetry store connected")
+	} else {
+		log.Warn("no --clickhouse given; position history will return 503")
+	}
+
+	if *redisAddr != "" {
+		client := goredis.NewUniversalClient(&goredis.UniversalOptions{Addrs: []string{*redisAddr}})
+		if err := client.Ping(ctx).Err(); err != nil {
+			return fmt.Errorf("redis unreachable: %w", err)
+		}
+		registry := redisstore.NewWithClient(client, "")
+		router := redisstore.NewRouter(client, redisstore.RouterOptions{Logger: log})
+
+		// The API holds no connections, so it has no local delivery path: every
+		// command it issues is routed to whichever gateway instance does.
+		dispatcher := command.New(command.Config{Timeout: *commandTimeout}, command.Options{
+			Locator: registry, Router: router, Logger: log,
+			GatewayID: "api", // never matches a gateway, so delivery always routes
+		})
+		opts.Commands = dispatcher
+		shutdownSteps = append(shutdownSteps,
+			app.Step{Name: "close-dispatcher", Do: func(context.Context) error { return dispatcher.Close() }},
+			app.Step{Name: "close-redis", Do: func(context.Context) error { return client.Close() }},
+		)
+		log.Info("command routing connected")
+	} else {
+		log.Warn("no --redis given; command endpoints will return 503")
+	}
+
+	srv := httpapi.New(httpapi.Config{Addr: *addr}, opts)
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.ListenAndServe(ctx) }()
+
+	select {
+	case err := <-serveErr:
+		if err != nil {
+			return err
+		}
+	case <-ctx.Done():
+		log.Info("shutdown signal received")
+	}
+
+	steps := append([]app.Step{{
+		Name: "drain-http", Do: srv.Shutdown,
+	}}, shutdownSteps...)
+	return app.Shutdown(ctx, log, 20*time.Second, steps...)
+}
