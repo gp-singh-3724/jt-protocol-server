@@ -13,16 +13,47 @@ What exists, what does not, and what has to happen before any of it faces a real
 | 4 | JT/T 1078: variable-length media header, frame assembly, relay with identity resolution and codec policy; 9 signalling messages |
 | 5 | Object storage, snapshot admission control, FTP upload ingest |
 | 6 | T/JSATL12 active-safety alarms and attachment ingest |
+| 7 | Storage adapters: Redis session registry and command router, Kafka producer, ClickHouse, Postgres, S3-compatible blob store |
+| 8 | Worker: events into ClickHouse and Postgres, batched, with dead-lettering and per-device status throttling |
+| 9 | API: REST over the fleet, devices, tracks, alarms and commands, plus a server-sent event stream |
+| 10 | WebRTC delivery: assembled JT/T 1078 frames to a browser over WHEP |
+| 11 | Console: fleet map, device detail, wire tap, command console with byte preview, live video, alarm feed, health |
+| 12 | Local stack: compose for the backing services, `jt stack` for the components, container image, CI and nightly fuzzing |
+| 13 | Health, readiness and statistics on every component; `jt loadtest` with numeric pass criteria |
 
 Thirty-seven message identifiers are implemented, every one with a fixture. Three of those fixtures carry bytes computed independently of this codec; the rest are generated specimens.
 
+`jt help` lists every component. All of them run.
+
+## Measured, not estimated
+
+One load run replaced a guess with a number. 5,000 devices against one gateway,
+400 connections per second, 45 seconds: all authenticated, zero errors,
+acknowledgement p99 of 2.8ms, connect p99 of 7.7ms, and 33.3 KiB of process
+memory and exactly three goroutines per connection. See
+[`05-development/load-testing.md`](../05-development/load-testing.md).
+
+That is a laptop with the Kafka sink and Redis registry absent, at 5,000
+connections rather than the 12,500 a shard is sized for, sharing a machine with
+its own load generator. Treat it as a floor.
+
 ## Not built
 
-- **`jt worker`** — nothing consumes the event stream into ClickHouse or Postgres yet. Events are published to an in-memory sink.
-- **`jt api` and `jt console`** — no HTTP surface and no operator UI. The wire tap, the fleet map and the command console described in the architecture do not exist.
-- **WebRTC** — the media relay assembles frames and fans them out to subscribers. Nothing converts those frames into something a browser can play; that is where Pion goes.
-- **Real infrastructure** — Redis, Kafka, ClickHouse, S3. Each has an interface declared by its consumer and an in-memory implementation behind it, so adding the real one changes no caller.
-- **Deployment** — no Terraform, no container images, no CI pipeline.
+- **AWS infrastructure** — no Terraform, no MSK, no ECS or EKS, nothing
+  provisioned. Deliberately next, not skipped.
+- **Verified container images** — the Dockerfile and both compose files are
+  written and unverified: there is no container runtime on the machine they
+  were written on. The Go side of the local stack is verified end to end.
+- **The integration tier, actually run** — the tests exist and are wired into
+  CI against real Postgres, ClickHouse and MinIO. They have never executed
+  locally, for the same reason.
+- **An SMS carrier** — `jt smsgw` renders commands and refuses to send them.
+  Choosing a provider is a business decision; the transport behind it is an
+  afternoon once made.
+- **Authentication on the API and console** — deliberate, not missing. Both run
+  behind an identity-aware proxy and both say so at startup. See
+  [`04-operations/security.md`](../04-operations/security.md).
+- **Multi-region** — the design keeps it open. Nothing implements it.
 
 ## Blocked on the vendor
 
@@ -37,6 +68,7 @@ In rough order of what would hurt most if skipped:
 
 1. **Get one device of each variant onto a bench.** Everything up to that point is tested against a reading of the standard, which is a hypothesis. Capture frames, promote them into `testdata/capture/`, and let them start seeding the fuzzer.
 2. **Install a container runtime** and build the integration tier. There is none on the current machine, so nothing has been tested against real Redis, Kafka or ClickHouse.
-3. **Measure the per-connection memory budget.** `gateway.bytes_per_conn` in `assumptions.yaml` is marked low-confidence because it is an estimate; the capacity model rests on it.
-4. **Establish the relay's real stream capacity.** `media.streams_per_relay` is likewise a guess.
-5. **Recalibrate the fleet-behaviour alert thresholds** after two weeks of baseline. Trucks parked in basements are legitimately offline.
+3. **Remeasure the per-connection memory budget on the deployment platform,** with Kafka and Redis attached and at a full shard of 12,500. The figure in `assumptions.yaml` is now measured rather than guessed, but it was measured on the wrong machine under the wrong conditions and is a floor.
+4. **Establish the relay's real stream capacity.** `media.streams_per_relay` is still a guess, and unlike the connection budget nothing has measured it.
+5. **Raise `net.core.somaxconn`** on any host that will take a connection ramp. The default cost 8% of a fleet in testing, and it fails in a way that leaves every application counter looking healthy.
+6. **Recalibrate the fleet-behaviour alert thresholds** after two weeks of baseline. Trucks parked in basements are legitimately offline.
