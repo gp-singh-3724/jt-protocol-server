@@ -1,0 +1,33 @@
+JT/T 808-2019 UpgradePackage, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 81 08 40 1c 01 00 00 08 61 23 45 67 89 01 23
+00 01 00 49 4b 49 4f 00 00 00 00 00 00 00 05 32
+2e 34 2e 30 00 00 00 06 7f 45 4c 46 01 02 14 7e
+
+-- want.json --
+{
+  "body": {
+    "Type": 0,
+    "Manufacturer": "IKIO",
+    "Version": "2.4.0",
+    "Package": "f0VMRgEC"
+  },
+  "header": {
+    "MsgID": 33032,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 28,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

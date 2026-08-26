@@ -1,0 +1,65 @@
+JT/T 808-2019 SetRoute, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 86 06 40 42 01 00 00 08 61 23 45 67 89 01 23
+00 01 00 00 1c 85 00 20 00 02 00 00 00 01 00 00
+00 01 01 b4 9d 0c 04 9a 1d a8 32 02 00 50 0f 00
+3c 00 00 00 02 00 00 00 01 01 9a a6 90 04 84 6c
+24 32 00 00 0f 44 65 6c 68 69 20 74 6f 20 4a 61
+69 70 75 72 9f 7e
+
+-- want.json --
+{
+  "body": {
+    "ID": 7301,
+    "Attr": 32,
+    "From": "0001-01-01T00:00:00Z",
+    "To": "0001-01-01T00:00:00Z",
+    "Points": [
+      {
+        "ID": 1,
+        "SectionID": 1,
+        "LatRaw": 28613900,
+        "LonRaw": 77209000,
+        "WidthM": 50,
+        "Attr": 2,
+        "MaxTravelSec": 0,
+        "MinTravelSec": 0,
+        "MaxSpeed": 80,
+        "OverspeedSec": 15,
+        "NightMaxSpeed": 60
+      },
+      {
+        "ID": 2,
+        "SectionID": 1,
+        "LatRaw": 26912400,
+        "LonRaw": 75787300,
+        "WidthM": 50,
+        "Attr": 0,
+        "MaxTravelSec": 0,
+        "MinTravelSec": 0,
+        "MaxSpeed": 0,
+        "OverspeedSec": 0,
+        "NightMaxSpeed": 0
+      }
+    ],
+    "Name": "Delhi to Jaipur"
+  },
+  "header": {
+    "MsgID": 34310,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 66,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

@@ -279,3 +279,247 @@ messages:
     dir: up
     family: jsatl
     status: implemented
+
+  # --- time synchronisation ---
+  #
+  # JT/T 808 timestamps are BCD in UTC+8 and devices frequently default to
+  # Beijing time regardless of where the SIM is. These two let the platform be
+  # the clock, which is the only reliable fix.
+  - id: 0x0004
+    name: QueryServerTime
+    dir: up
+    family: 808
+    status: implemented
+    ack: 0x8004
+    note: Terminal asks the platform for the time. Empty body.
+
+  - id: 0x8004
+    name: QueryServerTimeResp
+    dir: down
+    family: 808
+    status: implemented
+    note: Platform time as BCD[6]. The platform is authoritative; see invariant 10.
+
+  # --- terminal attributes and upgrade ---
+  #
+  # The requirement documents mandate OTA upgrade on every variant, and ask for
+  # SIM ICCID and firmware version by platform query. Both live here.
+  - id: 0x8107
+    name: QueryAttributes
+    dir: down
+    family: 808
+    status: implemented
+    ack: 0x0107
+    note: Ask a terminal what it is. Empty body.
+
+  - id: 0x0107
+    name: QueryAttributesResp
+    dir: up
+    family: 808
+    status: implemented
+    note: Terminal type, manufacturer, model, SIM ICCID, hardware and firmware versions.
+
+  - id: 0x8106
+    name: QuerySpecificParams
+    dir: down
+    family: 808
+    status: implemented
+    ack: 0x0104
+    note: Query a named subset of parameters rather than all of them.
+
+  - id: 0x8108
+    name: UpgradePackage
+    dir: down
+    family: 808
+    subpackage: true
+    status: implemented
+    ack: 0x0108
+    note: OTA firmware. Always sub-packaged; the payload is a firmware image.
+
+  - id: 0x0108
+    name: UpgradeResult
+    dir: up
+    family: 808
+    status: implemented
+    note: Outcome of an OTA upgrade.
+
+  - id: 0x8203
+    name: AlarmConfirm
+    dir: down
+    family: 808
+    status: implemented
+    note: Acknowledge a manual alarm, which is how an SOS press is cleared.
+
+  - id: 0x8204
+    name: LinkDetection
+    dir: down
+    family: 808
+    status: implemented
+    note: 2019 addition. Empty body; the terminal's general response is the answer.
+
+  # --- driver identity ---
+  #
+  # The cabin variant is sold on driver monitoring and accountability, which
+  # needs a driver identity to attach the behaviour to.
+  - id: 0x8702
+    name: QueryDriverIdentity
+    dir: down
+    family: 808
+    status: implemented
+    ack: 0x0702
+    note: Ask who is driving. Empty body.
+
+  - id: 0x0702
+    name: DriverIdentity
+    dir: up
+    family: 808
+    status: implemented
+    note: Driver qualification card contents, reported on insertion and removal.
+
+  # --- stored multimedia retrieval ---
+  #
+  # "Event-based video retrieval" in the requirements. 0x0805 closes a real gap:
+  # the platform could already command a snapshot and could not read the reply.
+  - id: 0x0805
+    name: CameraShotResp
+    dir: up
+    family: 808
+    status: implemented
+    note: Result of 0x8801, with the multimedia identifiers it produced.
+
+  - id: 0x8802
+    name: StoredMediaQuery
+    dir: down
+    family: 808
+    status: implemented
+    ack: 0x0802
+    note: List stored media by type, channel, event and time window.
+
+  - id: 0x0802
+    name: StoredMediaQueryResp
+    dir: up
+    family: 808
+    subpackage: true
+    status: implemented
+    note: Index of stored media, each with the location where it was recorded.
+
+  - id: 0x8803
+    name: StoredMediaUpload
+    dir: down
+    family: 808
+    status: implemented
+    note: Upload stored media matching a query, optionally deleting it afterwards.
+
+  - id: 0x8804
+    name: RecordStart
+    dir: down
+    family: 808
+    status: implemented
+    note: Start or stop audio recording, with a duration and a sample rate.
+
+  - id: 0x8805
+    name: SingleMediaUpload
+    dir: down
+    family: 808
+    status: implemented
+    note: Upload one multimedia item by identifier.
+
+  # --- geofencing: areas and routes ---
+  #
+  # 0x0200's alarm bitfield already reports entering and leaving an area and
+  # deviating from a route. Without these the platform can decode those alarms
+  # and can never cause one, which is not a coherent feature.
+  - id: 0x8600
+    name: SetCircularArea
+    dir: down
+    family: 808
+    status: implemented
+    note: Define circular geofences.
+
+  - id: 0x8601
+    name: DeleteCircularArea
+    dir: down
+    family: 808
+    status: implemented
+    note: Delete circular geofences; an empty list deletes all of them.
+
+  - id: 0x8602
+    name: SetRectangularArea
+    dir: down
+    family: 808
+    status: implemented
+    note: Define rectangular geofences.
+
+  - id: 0x8603
+    name: DeleteRectangularArea
+    dir: down
+    family: 808
+    status: implemented
+    note: Delete rectangular geofences; an empty list deletes all of them.
+
+  - id: 0x8604
+    name: SetPolygonArea
+    dir: down
+    family: 808
+    status: implemented
+    note: Define one polygon geofence by its vertices.
+
+  - id: 0x8605
+    name: DeletePolygonArea
+    dir: down
+    family: 808
+    status: implemented
+    note: Delete polygon geofences; an empty list deletes all of them.
+
+  - id: 0x8606
+    name: SetRoute
+    dir: down
+    family: 808
+    status: implemented
+    note: Define a route as a chain of inflection points with per-section rules.
+
+  - id: 0x8607
+    name: DeleteRoute
+    dir: down
+    family: 808
+    status: implemented
+    note: Delete routes; an empty list deletes all of them.
+
+  - id: 0x8608
+    name: QueryAreaOrRoute
+    dir: down
+    family: 808
+    status: implemented
+    ack: 0x0608
+    note: Ask which areas or routes a terminal holds.
+
+  - id: 0x0608
+    name: QueryAreaOrRouteResp
+    dir: up
+    family: 808
+    subpackage: true
+    status: implemented
+    note: The areas or routes a terminal holds, encoded as in the matching set message.
+
+  # --- JT/T 1078 additions ---
+  - id: 0x9003
+    name: QueryAVAttributes
+    dir: down
+    family: 1078
+    status: implemented
+    ack: 0x1003
+    note: Ask a terminal what it can encode. Empty body; 0x1003 already existed without it.
+
+  - id: 0x9105
+    name: AVTransmissionStatus
+    dir: down
+    family: 1078
+    status: implemented
+    note: Platform tells the terminal what packet loss it is seeing, so the terminal can adapt.
+
+  - id: 0x9207
+    name: FileUploadControl
+    dir: down
+    family: 1078
+    status: implemented
+    note: Pause, resume or cancel an upload started by 0x9206.

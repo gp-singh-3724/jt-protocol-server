@@ -53,6 +53,42 @@ func newBodyRegistry() map[MsgID]func() Body {
 		MsgTransparentUp:        func() Body { return &TransparentUp{} },
 		MsgTransparentDown:      func() Body { return &TransparentDown{} },
 
+		// Time synchronisation. The platform is the clock; see invariant 10.
+		MsgQueryServerTime:     func() Body { return &QueryServerTime{} },
+		MsgQueryServerTimeResp: func() Body { return &QueryServerTimeResp{} },
+
+		// Terminal attributes, parameters and over-the-air upgrade.
+		MsgQueryAttributes:     func() Body { return &QueryAttributes{} },
+		MsgQueryAttributesResp: func() Body { return &QueryAttributesResp{} },
+		MsgQuerySpecificParams: func() Body { return &QuerySpecificParams{} },
+		MsgUpgradePackage:      func() Body { return &UpgradePackage{} },
+		MsgUpgradeResult:       func() Body { return &UpgradeResult{} },
+		MsgAlarmConfirm:        func() Body { return &AlarmConfirm{} },
+		MsgLinkDetection:       func() Body { return &LinkDetection{} },
+		MsgQueryDriverIdentity: func() Body { return &QueryDriverIdentity{} },
+		MsgDriverIdentity:      func() Body { return &DriverIdentity{} },
+
+		// Stored multimedia retrieval.
+		MsgCameraShotResp:       func() Body { return &CameraShotResp{} },
+		MsgStoredMediaQuery:     func() Body { return &StoredMediaQuery{} },
+		MsgStoredMediaQueryResp: func() Body { return &StoredMediaQueryResp{} },
+		MsgStoredMediaUpload:    func() Body { return &StoredMediaUpload{} },
+		MsgRecordStart:          func() Body { return &RecordStart{} },
+		MsgSingleMediaUpload:    func() Body { return &SingleMediaUpload{} },
+
+		// Geofencing. 0x0200 already reported area and route alarms; these are
+		// what makes it possible to cause one.
+		MsgSetCircularArea:       func() Body { return &SetCircularArea{} },
+		MsgDeleteCircularArea:    func() Body { return &DeleteCircularArea{} },
+		MsgSetRectangularArea:    func() Body { return &SetRectangularArea{} },
+		MsgDeleteRectangularArea: func() Body { return &DeleteRectangularArea{} },
+		MsgSetPolygonArea:        func() Body { return &SetPolygonArea{} },
+		MsgDeletePolygonArea:     func() Body { return &DeletePolygonArea{} },
+		MsgSetRoute:              func() Body { return &SetRoute{} },
+		MsgDeleteRoute:           func() Body { return &DeleteRoute{} },
+		MsgQueryAreaOrRoute:      func() Body { return &QueryAreaOrRoute{} },
+		MsgQueryAreaOrRouteResp:  func() Body { return &QueryAreaOrRouteResp{} },
+
 		// JT/T 1078 signalling. These are ordinary JT/T 808 messages; the
 		// media stream they set up is a separate transport in pkg/jt1078.
 		MsgAVAttributes:       func() Body { return &AVAttributes{} },
@@ -64,6 +100,11 @@ func newBodyRegistry() map[MsgID]func() Body {
 		MsgAVResourceList:     func() Body { return &AVResourceList{} },
 		MsgFileUploadRequest:  func() Body { return &FileUploadRequest{} },
 		MsgFileUploadComplete: func() Body { return &FileUploadComplete{} },
+		MsgQueryAVAttributes:  func() Body { return &QueryAVAttributes{} },
+		MsgAVTransmissionStatus: func() Body {
+			return &AVTransmissionStatus{}
+		},
+		MsgFileUploadControl: func() Body { return &FileUploadControl{} },
 
 		// T/JSATL12 active safety. The bodies below carry opaque payloads
 		// decoded by pkg/jtsatl, so this package does not depend on an

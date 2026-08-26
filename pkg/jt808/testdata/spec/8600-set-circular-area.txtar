@@ -1,0 +1,48 @@
+JT/T 808-2019 SetCircularArea, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 86 00 40 20 01 00 00 08 61 23 45 67 89 01 23
+00 01 01 01 00 00 1b 59 00 2a 01 b4 9d 0c 04 9a
+1d a8 00 00 00 fa 00 28 0a 00 1e 00 05 44 65 70
+6f 74 cb 7e
+
+-- want.json --
+{
+  "body": {
+    "Policy": 1,
+    "Areas": [
+      {
+        "ID": 7001,
+        "Rule": {
+          "Attr": 42,
+          "From": "0001-01-01T00:00:00Z",
+          "To": "0001-01-01T00:00:00Z",
+          "MaxSpeed": 40,
+          "OverspeedSec": 10,
+          "NightMaxSpeed": 30,
+          "Name": "Depot"
+        },
+        "CentreLatRaw": 28613900,
+        "CentreLonRaw": 77209000,
+        "RadiusM": 250
+      }
+    ]
+  },
+  "header": {
+    "MsgID": 34304,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 32,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

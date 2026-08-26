@@ -1,0 +1,40 @@
+JT/T 808-2019 DriverIdentity, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 07 02 40 4b 01 00 00 08 61 23 45 67 89 01 23
+00 01 01 26 08 26 14 30 00 00 0c 52 61 6d 65 73
+68 20 4b 75 6d 61 72 44 4c 30 34 32 30 31 31 30
+30 31 32 33 34 35 00 00 00 00 00 09 44 65 6c 68
+69 20 52 54 4f 20 30 06 30 44 4c 30 34 32 30 31
+31 30 30 31 32 33 34 35 00 00 00 00 00 a6 7e
+
+-- want.json --
+{
+  "body": {
+    "State": 1,
+    "At": "2026-08-26T06:30:00Z",
+    "Result": 0,
+    "Name": "Ramesh Kumar",
+    "CertificateCode": "DL0420110012345",
+    "Authority": "Delhi RTO",
+    "ExpiresOn": "2030-06-30T00:00:00Z",
+    "IDNumber": "DL0420110012345"
+  },
+  "header": {
+    "MsgID": 1794,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 75,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

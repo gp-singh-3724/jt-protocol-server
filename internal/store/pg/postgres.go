@@ -90,6 +90,35 @@ CREATE TABLE IF NOT EXISTS devices (
 
 CREATE UNIQUE INDEX IF NOT EXISTS devices_wire_id_idx ON devices(wire_id);
 CREATE INDEX IF NOT EXISTS devices_tenant_idx ON devices(tenant_id);
+
+-- Added after the devices table existed, so as columns rather than in it. The
+-- ICCID and the version strings arrive from 0x0107, which is the only way to
+-- ask a terminal what it is; the requirement documents ask for exactly this.
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS iccid TEXT;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS hardware TEXT;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS attributes_at TIMESTAMPTZ;
+
+-- Who was driving, from 0x0702. A fatigue alarm attached to a vehicle rather
+-- than to a person is most of the way to useless, and this is the join.
+--
+-- Every column below except the device and the timestamps is personal data
+-- under the DPDP Act. It is never logged, never a metric label, and this table
+-- is the only place it lands.
+CREATE TABLE IF NOT EXISTS driver_sessions (
+	id            BIGSERIAL PRIMARY KEY,
+	device        TEXT NOT NULL,
+	-- 1 = card inserted (on duty), 2 = card removed (off duty).
+	state         SMALLINT NOT NULL,
+	driver_name   TEXT,
+	cert_code     TEXT,
+	authority     TEXT,
+	id_number     TEXT,
+	cert_expires  DATE,
+	occurred_at   TIMESTAMPTZ NOT NULL,
+	ingested_at   TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS driver_sessions_device_idx
+	ON driver_sessions(device, occurred_at DESC);
 -- Partial, because most devices have no recorded media identifier until the
 -- vendor question is settled, and a unique index over many NULLs is wasteful.
 CREATE UNIQUE INDEX IF NOT EXISTS devices_sim1078_idx ON devices(sim_1078) WHERE sim_1078 IS NOT NULL;
@@ -164,6 +193,8 @@ type Device struct {
 	MSISDN   string
 	AuthCode string
 	Firmware string
+	Hardware string
+	ICCID    string
 	Disabled bool
 }
 
@@ -204,12 +235,14 @@ func (s *Store) DeviceByIMEI(ctx context.Context, imei jtid.IMEI) (Device, error
 func (s *Store) scanDevice(ctx context.Context, where string, arg any) (Device, error) {
 	var d Device
 	var imei, wire, variant, profile string
-	var sim, plate, msisdn, auth, firmware *string
+	var sim, plate, msisdn, auth, firmware, hardware, iccid *string
 
 	err := s.pool.QueryRow(ctx, `
-SELECT imei, tenant_id, wire_id, sim_1078, variant, profile, plate, msisdn, auth_code, firmware, disabled
+SELECT imei, tenant_id, wire_id, sim_1078, variant, profile, plate, msisdn,
+       auth_code, firmware, hardware, iccid, disabled
 FROM devices `+where, arg).Scan(
-		&imei, &d.TenantID, &wire, &sim, &variant, &profile, &plate, &msisdn, &auth, &firmware, &d.Disabled)
+		&imei, &d.TenantID, &wire, &sim, &variant, &profile, &plate, &msisdn,
+		&auth, &firmware, &hardware, &iccid, &d.Disabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Device{}, ErrNotFound
 	}
@@ -222,6 +255,7 @@ FROM devices `+where, arg).Scan(
 	d.Variant, d.Profile = variant, profile
 	d.SIM1078 = jtid.SIM1078(deref(sim))
 	d.Plate, d.MSISDN, d.AuthCode, d.Firmware = deref(plate), deref(msisdn), deref(auth), deref(firmware)
+	d.Hardware, d.ICCID = deref(hardware), deref(iccid)
 	return d, nil
 }
 
@@ -249,6 +283,120 @@ func (s *Store) SetFirmware(ctx context.Context, wire jtid.DeviceID808, version 
 		return fmt.Errorf("pg: set firmware: %w", err)
 	}
 	return nil
+}
+
+// RecordAttributes stores what a terminal reported about itself in 0x0107.
+//
+// Keyed by canonical device rather than by wire identifier, because this
+// arrives on an event from the worker, which has already resolved identity —
+// unlike SetFirmware, which runs at authentication when only the wire
+// identifier is known.
+func (s *Store) RecordAttributes(ctx context.Context, a DeviceAttributes) error {
+	// COALESCE on each field: a terminal that reports a firmware version and
+	// omits the ICCID must not blank the ICCID recorded from a previous
+	// answer. Empty is "did not say", not "does not have".
+	_, err := s.pool.Exec(ctx, `
+		UPDATE devices SET
+			firmware      = COALESCE(NULLIF($2,''), firmware),
+			hardware      = COALESCE(NULLIF($3,''), hardware),
+			iccid         = COALESCE(NULLIF($4,''), iccid),
+			attributes_at = $5,
+			updated_at    = now()
+		WHERE imei = $1`,
+		string(a.Device), a.Firmware, a.Hardware, a.ICCID, a.At)
+	if err != nil {
+		return fmt.Errorf("pg: record attributes: %w", err)
+	}
+	return nil
+}
+
+// RecordDriverSession appends a driver card event.
+//
+// Append-only rather than a current-driver column: the question asked of this
+// data is "who was driving when this alarm fired", which needs the history, not
+// the present.
+func (s *Store) RecordDriverSession(ctx context.Context, d DriverSession) error {
+	var expires any
+	if !d.CertExpires.IsZero() {
+		expires = d.CertExpires
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO driver_sessions
+			(device, state, driver_name, cert_code, authority, id_number,
+			 cert_expires, occurred_at, ingested_at)
+		VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,$8,$9)`,
+		string(d.Device), int16(d.State), d.Name, d.CertificateCode, d.Authority,
+		d.IDNumber, expires, d.OccurredAt, d.IngestedAt)
+	if err != nil {
+		return fmt.Errorf("pg: record driver session: %w", err)
+	}
+	return nil
+}
+
+// DeviceAttributes is what a terminal answered about itself in 0x0107.
+//
+// A struct rather than five positional strings, because four of the five are
+// strings and transposing two of them at a call site is invisible.
+type DeviceAttributes struct {
+	Device   jtid.CanonicalID
+	Firmware string
+	Hardware string
+	ICCID    string
+	// At is the server receive time of the answer.
+	At time.Time
+}
+
+// DriverSession is one driver card event.
+type DriverSession struct {
+	Device          jtid.CanonicalID
+	State           uint8
+	Name            string
+	CertificateCode string
+	Authority       string
+	IDNumber        string
+	CertExpires     time.Time
+	OccurredAt      time.Time
+	IngestedAt      time.Time
+}
+
+// DriversForDevice returns a device's recent driver card events, newest first.
+func (s *Store) DriversForDevice(
+	ctx context.Context, device jtid.CanonicalID, limit int,
+) ([]DriverSession, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT device, state,
+		       COALESCE(driver_name,''), COALESCE(cert_code,''),
+		       COALESCE(authority,''), COALESCE(id_number,''),
+		       cert_expires, occurred_at, ingested_at
+		FROM driver_sessions WHERE device = $1
+		ORDER BY occurred_at DESC LIMIT $2`, string(device), limit)
+	if err != nil {
+		return nil, fmt.Errorf("pg: drivers for device: %w", err)
+	}
+	defer rows.Close()
+
+	var out []DriverSession
+	for rows.Next() {
+		var d DriverSession
+		var dev string
+		var state int16
+		var expires *time.Time
+		if err := rows.Scan(&dev, &state, &d.Name, &d.CertificateCode,
+			&d.Authority, &d.IDNumber, &expires, &d.OccurredAt, &d.IngestedAt); err != nil {
+			return nil, fmt.Errorf("pg: scan driver session: %w", err)
+		}
+		d.Device = jtid.CanonicalID(dev)
+		//nolint:gosec // G115: the column holds 1 or 2
+		d.State = uint8(state)
+		if expires != nil {
+			d.CertExpires = *expires
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }
 
 // ListDevices returns a tenant's devices, or every device when tenant is empty.

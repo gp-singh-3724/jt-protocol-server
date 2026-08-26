@@ -247,6 +247,9 @@ func (c *Conn) doComplete(ctx context.Context, a session.CompleteCommand) {
 		Serial:    a.Serial,
 		Epoch:     a.Epoch,
 		Result:    a.Result,
+		Response:  a.Response,
+
+		AnswersMsgID: a.AnswersMsgID,
 	})
 }
 

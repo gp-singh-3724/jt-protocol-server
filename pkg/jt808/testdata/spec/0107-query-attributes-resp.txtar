@@ -1,0 +1,43 @@
+JT/T 808-2019 QueryAttributesResp, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 01 07 40 63 01 00 00 08 61 23 45 67 89 01 23
+00 01 00 07 49 4b 49 4f 00 00 00 00 00 00 00 44
+43 2d 46 52 2d 32 30 32 36 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 53 4e 30
+30 30 30 30 31 32 33 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 89 91 03 90 00
+00 12 34 56 78 06 48 57 2d 31 2e 32 06 32 2e 33
+2e 31 31 03 20 53 7e
+
+-- want.json --
+{
+  "body": {
+    "Type": 7,
+    "Manufacturer": "IKIO",
+    "Model": "DC-FR-2026",
+    "TerminalID": "SN00000123",
+    "ICCID": "89910390000012345678",
+    "HardwareVersion": "HW-1.2",
+    "FirmwareVersion": "2.3.11",
+    "GNSS": 3,
+    "Comm": 32
+  },
+  "header": {
+    "MsgID": 263,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 99,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

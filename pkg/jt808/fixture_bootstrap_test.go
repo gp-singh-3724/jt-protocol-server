@@ -158,6 +158,136 @@ func specimens() map[jt808.MsgID]jt808.Body {
 		jt808.MsgAttachmentInfo:         &jt808.AttachmentInfo{Payload: []byte{0x01, 0x02, 0x03}},
 		jt808.MsgAttachmentFileInfo:     &jt808.AttachmentFileInfo{Payload: []byte{0x04, 0x05}},
 		jt808.MsgAttachmentFileComplete: &jt808.AttachmentFileComplete{Payload: []byte{0x06}},
+
+		// --- time synchronisation ---
+		jt808.MsgQueryServerTime:     &jt808.QueryServerTime{},
+		jt808.MsgQueryServerTimeResp: &jt808.QueryServerTimeResp{Time: ts},
+
+		// --- attributes, parameters, upgrade ---
+		jt808.MsgQueryAttributes: &jt808.QueryAttributes{},
+		jt808.MsgQueryAttributesResp: &jt808.QueryAttributesResp{
+			Type: 0x0007, Manufacturer: "IKIO", Model: "DC-FR-2026", TerminalID: "SN00000123",
+			ICCID: "89910390000012345678", HardwareVersion: "HW-1.2", FirmwareVersion: "2.3.11",
+			GNSS: jt808.GNSSGPS | jt808.GNSSBeidou, Comm: jt808.CommTDLTE,
+		},
+		jt808.MsgQuerySpecificParams: &jt808.QuerySpecificParams{
+			IDs: []uint32{jt808.ParamHeartbeatInterval, jt808.ParamDefaultInterval, jt808.ParamMainServerAddr},
+		},
+		jt808.MsgUpgradePackage: &jt808.UpgradePackage{
+			Type: jt808.UpgradeTerminal, Manufacturer: "IKIO", Version: "2.4.0",
+			// A stand-in for a firmware image: the real one is megabytes and
+			// sub-packaged, and a fixture does not need to be either to pin
+			// the framing.
+			Package: []byte{0x7f, 0x45, 0x4c, 0x46, 0x01, 0x02},
+		},
+		jt808.MsgUpgradeResult: &jt808.UpgradeResult{
+			Type: jt808.UpgradeTerminal, Result: jt808.UpgradeSuccess,
+		},
+		jt808.MsgAlarmConfirm: &jt808.AlarmConfirm{
+			AckSerial: 4242, Types: jt808.ConfirmEmergency,
+		},
+		jt808.MsgLinkDetection: &jt808.LinkDetection{},
+
+		// --- driver identity ---
+		jt808.MsgQueryDriverIdentity: &jt808.QueryDriverIdentity{},
+		jt808.MsgDriverIdentity: &jt808.DriverIdentity{
+			State: jt808.DriverCardInserted, At: ts, Result: jt808.CardReadOK,
+			Name: "Ramesh Kumar", CertificateCode: "DL0420110012345",
+			Authority: "Delhi RTO", ExpiresOn: time.Date(2030, 6, 30, 0, 0, 0, 0, time.UTC),
+			IDNumber: "DL0420110012345",
+		},
+
+		// --- stored multimedia ---
+		jt808.MsgCameraShotResp: &jt808.CameraShotResp{
+			AckSerial: 77, Result: jt808.ShotOK, MediaIDs: []uint32{1001, 1002},
+		},
+		jt808.MsgStoredMediaQuery: &jt808.StoredMediaQuery{
+			Kind: jt808.MediaKindVideo, Channel: 1, Event: jt808.MediaEventAll,
+			From: ts.Add(-time.Hour), To: ts,
+		},
+		jt808.MsgStoredMediaQueryResp: &jt808.StoredMediaQueryResp{
+			AckSerial: 77,
+			Items: []jt808.StoredMediaItem{
+				{
+					MediaID: 1001, Kind: jt808.MediaKindVideo, Channel: 1,
+					Event: jt808.MediaEventCollision, Location: locFixed,
+				},
+			},
+		},
+		jt808.MsgStoredMediaUpload: &jt808.StoredMediaUpload{
+			Selection: jt808.StoredMediaQuery{
+				Kind: jt808.MediaKindImage, Channel: jt808.ChannelAll,
+				Event: jt808.MediaEventAll, From: ts.Add(-time.Hour), To: ts,
+			},
+			Delete: jt808.MediaKeep,
+		},
+		jt808.MsgRecordStart: &jt808.RecordStart{
+			Command: jt808.RecordBegin, DurationSec: 60,
+			Disposition: jt808.RecordSaveToCard, SampleRate: jt808.SampleRate8k,
+		},
+		jt808.MsgSingleMediaUpload: &jt808.SingleMediaUpload{
+			MediaID: 1001, Delete: jt808.MediaKeep,
+		},
+
+		// --- geofencing ---
+		// New Delhi, so the hemisphere bits stay clear and a reader can check
+		// the coordinates against the location specimen above.
+		jt808.MsgSetCircularArea: &jt808.SetCircularArea{
+			Policy: jt808.AreaAppend,
+			Areas: []jt808.CircularArea{{
+				ID: 7001,
+				Rule: jt808.AreaRule{
+					Attr:     jt808.AreaSpeedLimit | jt808.AreaAlarmPlatformEnter | jt808.AreaAlarmPlatformExit,
+					MaxSpeed: 40, OverspeedSec: 10, NightMaxSpeed: 30, Name: "Depot",
+				},
+				CentreLatRaw: 28613900, CentreLonRaw: 77209000, RadiusM: 250,
+			}},
+		},
+		jt808.MsgDeleteCircularArea: &jt808.DeleteCircularArea{IDs: []uint32{7001, 7002}},
+		jt808.MsgSetRectangularArea: &jt808.SetRectangularArea{
+			Policy: jt808.AreaAppend,
+			Areas: []jt808.RectangularArea{{
+				ID:            7101,
+				Rule:          jt808.AreaRule{Attr: jt808.AreaAlarmPlatformEnter, Name: "Yard"},
+				TopLeftLatRaw: 28620000, TopLeftLonRaw: 77200000,
+				BotRightLatRaw: 28610000, BotRightLonRaw: 77215000,
+			}},
+		},
+		jt808.MsgDeleteRectangularArea: &jt808.DeleteRectangularArea{IDs: []uint32{7101}},
+		jt808.MsgSetPolygonArea: &jt808.SetPolygonArea{
+			ID:   7201,
+			Rule: jt808.AreaRule{Attr: jt808.AreaAlarmPlatformExit, Name: "Route corridor"},
+			Vertices: []jt808.Vertex{
+				{LatRaw: 28620000, LonRaw: 77200000},
+				{LatRaw: 28620000, LonRaw: 77215000},
+				{LatRaw: 28610000, LonRaw: 77215000},
+			},
+		},
+		jt808.MsgDeletePolygonArea: &jt808.DeletePolygonArea{IDs: []uint32{7201}},
+		jt808.MsgSetRoute: &jt808.SetRoute{
+			ID: 7301, Attr: jt808.RouteAlarmPlatformExit, Name: "Delhi to Jaipur",
+			Points: []jt808.RoutePoint{
+				{
+					ID: 1, SectionID: 1, LatRaw: 28613900, LonRaw: 77209000, WidthM: 50,
+					Attr: jt808.SectionSpeedLimit, MaxSpeed: 80, OverspeedSec: 15, NightMaxSpeed: 60,
+				},
+				{ID: 2, SectionID: 1, LatRaw: 26912400, LonRaw: 75787300, WidthM: 50},
+			},
+		},
+		jt808.MsgDeleteRoute: &jt808.DeleteRoute{IDs: []uint32{7301}},
+		jt808.MsgQueryAreaOrRoute: &jt808.QueryAreaOrRoute{
+			Shape: jt808.ShapeCircular, IDs: []uint32{7001},
+		},
+		jt808.MsgQueryAreaOrRouteResp: &jt808.QueryAreaOrRouteResp{
+			Shape: jt808.ShapeCircular, Count: 0,
+		},
+
+		// --- JT/T 1078 additions ---
+		jt808.MsgQueryAVAttributes:    &jt808.QueryAVAttributes{},
+		jt808.MsgAVTransmissionStatus: &jt808.AVTransmissionStatus{Channel: 1, LossPercent: 4},
+		jt808.MsgFileUploadControl: &jt808.FileUploadControl{
+			AckSerial: 88, Control: jt808.UploadPause,
+		},
 	}
 }
 

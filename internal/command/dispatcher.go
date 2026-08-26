@@ -268,6 +268,9 @@ func (d *Dispatcher) Complete(ctx context.Context, res gateway.CommandResult) {
 	if cmd == nil {
 		cmd = d.byCorrelation[correlationKey{device: res.Device, serial: res.Serial, epoch: res.Epoch}]
 	}
+	if cmd == nil && res.AnswersMsgID != 0 {
+		cmd = d.oldestInFlightLocked(res.Device, res.AnswersMsgID)
+	}
 	d.mu.Unlock()
 
 	if cmd == nil {
@@ -278,7 +281,38 @@ func (d *Dispatcher) Complete(ctx context.Context, res gateway.CommandResult) {
 			"serial", res.Serial, "epoch", res.Epoch)
 		return
 	}
+	if res.Response != nil {
+		d.mu.Lock()
+		cmd.Response = res.Response
+		d.mu.Unlock()
+	}
 	d.finish(ctx, cmd, StateAcked, res.Result, "")
+}
+
+// oldestInFlightLocked finds the longest-waiting unfinished command of one
+// identifier for one device.
+//
+// This is the fallback for replies that echo no serial. It scans rather than
+// indexing because the set it scans is the commands in flight for this
+// instance, which is bounded by the dispatcher's own limits and is small: a
+// second index would cost more to keep correct than the scan costs to run.
+//
+// Oldest rather than newest, because commands of one identifier to one device
+// are answered in the order they were sent, and matching the newest would pair
+// every reply with the wrong request whenever two were outstanding.
+//
+// Callers hold d.mu.
+func (d *Dispatcher) oldestInFlightLocked(device jtid.CanonicalID, msgID jt808.MsgID) *Command {
+	var best *Command
+	for _, cmd := range d.byID {
+		if cmd.Device != device || cmd.MsgID != msgID || cmd.State.Terminal() {
+			continue
+		}
+		if best == nil || cmd.IssuedAt.Before(best.IssuedAt) {
+			best = cmd
+		}
+	}
+	return best
 }
 
 // finish moves a command to a terminal state exactly once.

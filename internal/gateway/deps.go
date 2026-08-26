@@ -132,6 +132,12 @@ type CommandResult struct {
 	Serial    uint16
 	Epoch     uint32
 	Result    uint8
+	// Response is the terminal's answer for commands that return data rather
+	// than only a result code.
+	Response jt808.Body
+	// AnswersMsgID names the command a serial-less reply answers. See
+	// session.CompleteCommand for why this exists.
+	AnswersMsgID jt808.MsgID
 }
 
 // CommandSink receives command progress so the issuing API can report it.

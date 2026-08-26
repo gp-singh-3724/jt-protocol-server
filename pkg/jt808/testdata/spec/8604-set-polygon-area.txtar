@@ -1,0 +1,55 @@
+JT/T 808-2019 SetPolygonArea, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 86 04 40 30 01 00 00 08 61 23 45 67 89 01 23
+00 01 00 00 1c 21 00 20 00 03 01 b4 b4 e0 04 99
+fa 80 01 b4 b4 e0 04 9a 35 18 01 b4 8d d0 04 9a
+35 18 00 0e 52 6f 75 74 65 20 63 6f 72 72 69 64
+6f 72 4b 7e
+
+-- want.json --
+{
+  "body": {
+    "ID": 7201,
+    "Rule": {
+      "Attr": 32,
+      "From": "0001-01-01T00:00:00Z",
+      "To": "0001-01-01T00:00:00Z",
+      "MaxSpeed": 0,
+      "OverspeedSec": 0,
+      "NightMaxSpeed": 0,
+      "Name": "Route corridor"
+    },
+    "Vertices": [
+      {
+        "LatRaw": 28620000,
+        "LonRaw": 77200000
+      },
+      {
+        "LatRaw": 28620000,
+        "LonRaw": 77215000
+      },
+      {
+        "LatRaw": 28610000,
+        "LonRaw": 77215000
+      }
+    ]
+  },
+  "header": {
+    "MsgID": 34308,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 48,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

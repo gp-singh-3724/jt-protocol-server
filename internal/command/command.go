@@ -108,6 +108,9 @@ type Command struct {
 	State State
 	// Result is the terminal's result code, valid once State is StateAcked.
 	Result uint8
+	// Response is what the terminal answered with, for commands that return
+	// data. Nil for a command answered by a bare general response.
+	Response jt808.Body
 	// GatewayID is the instance that held the connection at dispatch.
 	GatewayID string
 	// Serial and Epoch are the correlation key assigned when the message was

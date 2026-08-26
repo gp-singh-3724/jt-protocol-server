@@ -1,0 +1,49 @@
+JT/T 808-2019 SetRectangularArea, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 86 02 40 1e 01 00 00 08 61 23 45 67 89 01 23
+00 01 01 01 00 00 1b bd 00 08 01 b4 b4 e0 04 99
+fa 80 01 b4 8d d0 04 9a 35 18 00 04 59 61 72 64
+c0 7e
+
+-- want.json --
+{
+  "body": {
+    "Policy": 1,
+    "Areas": [
+      {
+        "ID": 7101,
+        "Rule": {
+          "Attr": 8,
+          "From": "0001-01-01T00:00:00Z",
+          "To": "0001-01-01T00:00:00Z",
+          "MaxSpeed": 0,
+          "OverspeedSec": 0,
+          "NightMaxSpeed": 0,
+          "Name": "Yard"
+        },
+        "TopLeftLatRaw": 28620000,
+        "TopLeftLonRaw": 77200000,
+        "BotRightLatRaw": 28610000,
+        "BotRightLonRaw": 77215000
+      }
+    ]
+  },
+  "header": {
+    "MsgID": 34306,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 30,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

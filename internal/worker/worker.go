@@ -17,6 +17,7 @@ import (
 
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/ch"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/kafka"
+	"github.com/gurpreetsingh/jt-protocol-server/internal/store/pg"
 	"github.com/gurpreetsingh/jt-protocol-server/pkg/jt808"
 	"github.com/gurpreetsingh/jt-protocol-server/pkg/jtid"
 )
@@ -35,6 +36,10 @@ type StateStore interface {
 	SetOffline(ctx context.Context, device jtid.CanonicalID) error
 	RecordAlarm(ctx context.Context, device jtid.CanonicalID, kind string,
 		bits uint32, occurred, ingested time.Time, lat, lon float64) error
+	// RecordAttributes stores what a terminal answered about itself.
+	RecordAttributes(ctx context.Context, a pg.DeviceAttributes) error
+	// RecordDriverSession appends a driver card event.
+	RecordDriverSession(ctx context.Context, d pg.DriverSession) error
 }
 
 // SnapshotSink stores a capture that arrived over the backbone.
@@ -77,6 +82,7 @@ type Stats struct {
 	Snapshots       uint64
 	StatusWrites    uint64
 	StatusThrottled uint64
+	StateWrites     uint64
 	Undecodable     uint64
 	WriteFailures   uint64
 	DeadLettered    uint64
@@ -111,6 +117,7 @@ type statsCounters struct {
 	snapshots       atomic.Uint64
 	statusWrites    atomic.Uint64
 	statusThrottled atomic.Uint64
+	stateWrites     atomic.Uint64
 	undecodable     atomic.Uint64
 	writeFailures   atomic.Uint64
 	deadLettered    atomic.Uint64
@@ -168,6 +175,7 @@ func (w *Worker) Stats() Stats {
 		Snapshots:       w.stats.snapshots.Load(),
 		StatusWrites:    w.stats.statusWrites.Load(),
 		StatusThrottled: w.stats.statusThrottled.Load(),
+		StateWrites:     w.stats.stateWrites.Load(),
 		Undecodable:     w.stats.undecodable.Load(),
 		WriteFailures:   w.stats.writeFailures.Load(),
 		DeadLettered:    w.stats.deadLettered.Load(),
@@ -211,6 +219,8 @@ func (w *Worker) Handle(ctx context.Context, env kafka.Envelope) {
 		w.handleLifecycle(ctx, env, device, false)
 	case "multimedia":
 		w.handleSnapshot(ctx, env)
+	case "device-state":
+		w.handleDeviceState(ctx, env, device)
 	default:
 		// An unrecognised kind is not an error. Adding a producer should not
 		// require every consumer to be redeployed first.
@@ -219,6 +229,59 @@ func (w *Worker) Handle(ctx context.Context, env kafka.Envelope) {
 
 	if w.due() {
 		w.Flush(ctx)
+	}
+}
+
+// handleDeviceState persists what a device reported about itself.
+//
+// Unlike a position, none of this is high volume — a device answers an
+// attributes query when asked and reports a driver card when one moves — so it
+// is written through rather than batched. Batching would add latency to the
+// one thing an operator is watching for after issuing a query.
+func (w *Worker) handleDeviceState(ctx context.Context, env kafka.Envelope, device jtid.CanonicalID) {
+	if w.state == nil {
+		return
+	}
+	body, err := decodeEnvelopeBody(env)
+	if err != nil {
+		w.stats.undecodable.Add(1)
+		w.log.Warn("undecodable device-state event", "device", "redacted", "err", err)
+		w.deadLetter(env)
+		return
+	}
+
+	switch b := body.(type) {
+	case *jt808.QueryAttributesResp:
+		if err := w.state.RecordAttributes(ctx, pg.DeviceAttributes{
+			Device: device, Firmware: b.FirmwareVersion,
+			Hardware: b.HardwareVersion, ICCID: b.ICCID, At: env.IngestedAt,
+		}); err != nil {
+			w.stats.writeFailures.Add(1)
+			w.log.Warn("attributes write failed", "device", "redacted", "err", err)
+			return
+		}
+		w.stats.stateWrites.Add(1)
+
+	case *jt808.DriverIdentity:
+		// Personal data. The device is redacted in every log line here, and
+		// the driver's name and identity number are never logged at all.
+		if err := w.state.RecordDriverSession(ctx, pg.DriverSession{
+			Device: device, State: b.State, Name: b.Name,
+			CertificateCode: b.CertificateCode, Authority: b.Authority,
+			IDNumber: b.IDNumber, CertExpires: b.ExpiresOn,
+			OccurredAt: env.OccurredAt, IngestedAt: env.IngestedAt,
+		}); err != nil {
+			w.stats.writeFailures.Add(1)
+			w.log.Warn("driver session write failed", "device", "redacted", "err", err)
+			return
+		}
+		w.stats.stateWrites.Add(1)
+
+	default:
+		// An upgrade result or a geofence readback: published so the event
+		// exists, with nothing to store beyond the command audit trail that
+		// already recorded it.
+		w.log.Debug("device-state event with nothing to persist", "msg", env.MsgID)
 	}
 }
 
@@ -449,6 +512,21 @@ func (w *Worker) deadLetter(env kafka.Envelope) {
 }
 
 // decodeLocation extracts a location report from an envelope body.
+// decodeEnvelopeBody rebuilds the decoded body an event was published from.
+func decodeEnvelopeBody(env kafka.Envelope) (jt808.Body, error) {
+	if len(env.Body) == 0 {
+		return nil, errors.New("worker: event carries no body")
+	}
+	body, ok := jt808.NewBody(jt808.MsgID(env.MsgID))
+	if !ok {
+		return nil, fmt.Errorf("worker: no decoder for %s", jt808.MsgID(env.MsgID))
+	}
+	if err := unmarshalBody(env.Body, body); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
 func decodeLocation(env kafka.Envelope) (*jt808.LocationReport, error) {
 	if len(env.Body) == 0 {
 		return nil, errors.New("worker: event carries no body")

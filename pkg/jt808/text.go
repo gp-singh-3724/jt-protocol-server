@@ -62,9 +62,9 @@ func decodeGBK(p []byte) (string, error) {
 // whole character, because a GBK character is two bytes and cutting one in half
 // produces a field the terminal cannot display.
 func AppendGBKPadded(dst []byte, s string, n int) ([]byte, error) {
-	enc, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(s))
+	enc, err := encodeGBK(s)
 	if err != nil {
-		return dst, &TextError{Encoding: EncodingGBK, Err: err}
+		return dst, err
 	}
 	if len(enc) > n {
 		enc = truncateGBK(enc, n)
@@ -74,11 +74,41 @@ func AppendGBKPadded(dst []byte, s string, n int) ([]byte, error) {
 
 // AppendGBK appends s encoded as GBK with no padding.
 func AppendGBK(dst []byte, s string) ([]byte, error) {
-	enc, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(s))
+	enc, err := encodeGBK(s)
 	if err != nil {
-		return dst, &TextError{Encoding: EncodingGBK, Err: err}
+		return dst, err
 	}
 	return append(dst, enc...), nil
+}
+
+// encodeGBK converts s to GBK bytes.
+func encodeGBK(s string) ([]byte, error) {
+	enc, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(s))
+	if err != nil {
+		return nil, &TextError{Encoding: EncodingGBK, Err: err}
+	}
+	return enc, nil
+}
+
+// appendLenPrefixedGBK writes a one-byte length followed by GBK bytes, the
+// shape the standard uses for version strings, driver names and area names.
+//
+// A string encoding to more than 255 bytes cannot be represented and is an
+// error rather than a silent truncation: truncating GBK can end mid-character
+// and decode to something else entirely.
+func appendLenPrefixedGBK(dst []byte, s string) ([]byte, error) {
+	if s == "" {
+		return AppendU8(dst, 0), nil
+	}
+	enc, err := encodeGBK(s)
+	if err != nil {
+		return dst, err
+	}
+	if len(enc) > 255 {
+		return dst, &FieldError{Field: "length-prefixed text", Value: len(enc), Reason: "exceeds 255 bytes"}
+	}
+	//nolint:gosec // G115: bounds-checked immediately above
+	return append(AppendU8(dst, uint8(len(enc))), enc...), nil
 }
 
 // truncateGBK cuts enc to at most n bytes without splitting a character. GBK

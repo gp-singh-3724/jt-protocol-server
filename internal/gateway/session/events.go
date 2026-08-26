@@ -134,6 +134,14 @@ const (
 	EventOffline     = "offline"
 	EventMultimedia  = "multimedia"
 	EventPassthrough = "passthrough"
+	// EventDeviceState covers what a device reports about itself rather than
+	// about the world: firmware after an upgrade, SIM and version attributes,
+	// the driver holding the card, the geofences it is actually enforcing.
+	// It shares the lifecycle topic because it is the same kind of fact as
+	// coming online, and because per-device ordering across all of them
+	// matters: a firmware version from before a reboot must not overtake the
+	// one from after it.
+	EventDeviceState = "device-state"
 )
 
 // SetTimer arms or re-arms a timer.
@@ -192,6 +200,21 @@ type CompleteCommand struct {
 	Serial    uint16
 	Epoch     uint32
 	Result    uint8
+	// Response is the terminal's answer, when the answer is more than a result
+	// code. A general response carries nothing here; a query answers with the
+	// thing that was asked for, and discarding it would make every query
+	// command return "it worked" and nothing else.
+	Response jt808.Body
+	// AnswersMsgID names the command this reply answers, for the replies that
+	// carry no serial to correlate on.
+	//
+	// Several 2019 responses — terminal attributes, upgrade result, area
+	// readback — echo nothing of the request. Correlating them by serial is
+	// impossible, so they are matched to the oldest command of that identifier
+	// still in flight for the device. That is a heuristic, and it is the only
+	// one available: without it every such query times out while the terminal
+	// is answering it correctly.
+	AnswersMsgID jt808.MsgID
 }
 
 func (Send) isAction()                {}

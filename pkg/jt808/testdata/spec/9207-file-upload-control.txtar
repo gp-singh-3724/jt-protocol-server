@@ -1,0 +1,30 @@
+JT/T 808-2019 FileUploadControl, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 92 07 40 03 01 00 00 08 61 23 45 67 89 01 23
+00 01 00 58 00 4d 7e
+
+-- want.json --
+{
+  "body": {
+    "AckSerial": 88,
+    "Control": 0
+  },
+  "header": {
+    "MsgID": 37383,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 3,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

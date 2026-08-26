@@ -1,0 +1,30 @@
+JT/T 808-2019 AVTransmissionStatus, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 91 05 40 02 01 00 00 08 61 23 45 67 89 01 23
+00 01 01 04 10 7e
+
+-- want.json --
+{
+  "body": {
+    "Channel": 1,
+    "LossPercent": 4
+  },
+  "header": {
+    "MsgID": 37125,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 2,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

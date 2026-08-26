@@ -11,26 +11,53 @@
 | `0x0001` | TerminalGeneralResp | up |  | implemented | Universal acknowledgement from terminal to platform. |
 | `0x0002` | Heartbeat | up |  | implemented | Empty body. The most frequent message on the wire after 0x0200. |
 | `0x0003` | TerminalLogout | up |  | implemented |  |
+| `0x0004` | QueryServerTime | up |  | implemented | Terminal asks the platform for the time. Empty body. |
 | `0x0100` | TerminalRegister | up |  | implemented | Field widths differ between 2013 and 2019: manufacturer 5 vs 11 bytes, model 20 vs 30, terminal id 7 vs 30. Decoding with the wrong widths reads the plate colour out of the middle of the model string. |
 | `0x0102` | TerminalAuth | up |  | implemented | 2019 adds an explicit auth-code length prefix plus IMEI[15] and software version[20]; 2013 carries a bare auth code string. |
 | `0x0104` | QueryParamsResp | up |  | implemented |  |
+| `0x0107` | QueryAttributesResp | up |  | implemented | Terminal type, manufacturer, model, SIM ICCID, hardware and firmware versions. |
+| `0x0108` | UpgradeResult | up |  | implemented | Outcome of an OTA upgrade. |
 | `0x0200` | LocationReport | up |  | implemented | The highest-volume message. 28-byte fixed part plus a TLV extension list. |
 | `0x0201` | LocationQueryResp | up |  | implemented |  |
+| `0x0608` | QueryAreaOrRouteResp | up | yes | implemented | The areas or routes a terminal holds, encoded as in the matching set message. |
+| `0x0702` | DriverIdentity | up |  | implemented | Driver qualification card contents, reported on insertion and removal. |
 | `0x0704` | BulkLocationUpload | up | yes | implemented | Blind-spot replay after a network outage. Hundreds of positions in one sub-packaged message — a real memory-pressure source. |
 | `0x0800` | MultimediaEvent | up |  | implemented |  |
 | `0x0801` | MultimediaUpload | up | yes | implemented | Carries snapshot JPEG payloads. Volume driver — see admission control. |
+| `0x0802` | StoredMediaQueryResp | up | yes | implemented | Index of stored media, each with the location where it was recorded. |
+| `0x0805` | CameraShotResp | up |  | implemented | Result of 0x8801, with the multimedia identifiers it produced. |
 | `0x0900` | TransparentUp | up |  | implemented | Where vendor-specific data lives, including SD card health and SIM ICCID/MSISDN, neither of which has a standard message. |
 | `0x8001` | PlatformGeneralResp | down |  | implemented | Universal acknowledgement from platform to terminal. |
 | `0x8003` | RetransmitSubpackage | down |  | implemented | Platform asks the terminal to resend specific missing sub-packages. |
+| `0x8004` | QueryServerTimeResp | down |  | implemented | Platform time as BCD[6]. The platform is authoritative; see invariant 10. |
 | `0x8100` | TerminalRegisterResp | down |  | implemented | Carries the auth code the terminal presents at 0x0102. |
 | `0x8103` | SetParams | down |  | implemented | Parameter IDs are heavily vendor-extended above 0xF000. |
 | `0x8104` | QueryParams | down |  | implemented |  |
 | `0x8105` | TerminalControl | down |  | implemented | Reboot, factory reset, shutdown, and the OTA trigger. |
+| `0x8106` | QuerySpecificParams | down |  | implemented | Query a named subset of parameters rather than all of them. |
+| `0x8107` | QueryAttributes | down |  | implemented | Ask a terminal what it is. Empty body. |
+| `0x8108` | UpgradePackage | down | yes | implemented | OTA firmware. Always sub-packaged; the payload is a firmware image. |
 | `0x8201` | LocationQuery | down |  | implemented |  |
 | `0x8202` | TrackingControl | down |  | implemented | Temporary position-tracking interval and duration. |
+| `0x8203` | AlarmConfirm | down |  | implemented | Acknowledge a manual alarm, which is how an SOS press is cleared. |
+| `0x8204` | LinkDetection | down |  | implemented | 2019 addition. Empty body; the terminal's general response is the answer. |
 | `0x8300` | TextMessage | down |  | implemented | GBK-encoded text for the driver display. |
+| `0x8600` | SetCircularArea | down |  | implemented | Define circular geofences. |
+| `0x8601` | DeleteCircularArea | down |  | implemented | Delete circular geofences; an empty list deletes all of them. |
+| `0x8602` | SetRectangularArea | down |  | implemented | Define rectangular geofences. |
+| `0x8603` | DeleteRectangularArea | down |  | implemented | Delete rectangular geofences; an empty list deletes all of them. |
+| `0x8604` | SetPolygonArea | down |  | implemented | Define one polygon geofence by its vertices. |
+| `0x8605` | DeletePolygonArea | down |  | implemented | Delete polygon geofences; an empty list deletes all of them. |
+| `0x8606` | SetRoute | down |  | implemented | Define a route as a chain of inflection points with per-section rules. |
+| `0x8607` | DeleteRoute | down |  | implemented | Delete routes; an empty list deletes all of them. |
+| `0x8608` | QueryAreaOrRoute | down |  | implemented | Ask which areas or routes a terminal holds. |
+| `0x8702` | QueryDriverIdentity | down |  | implemented | Ask who is driving. Empty body. |
 | `0x8800` | MultimediaUploadResp | down |  | implemented |  |
 | `0x8801` | CameraShot | down |  | implemented | Immediate snapshot command; also drives periodic capture. |
+| `0x8802` | StoredMediaQuery | down |  | implemented | List stored media by type, channel, event and time window. |
+| `0x8803` | StoredMediaUpload | down |  | implemented | Upload stored media matching a query, optionally deleting it afterwards. |
+| `0x8804` | RecordStart | down |  | implemented | Start or stop audio recording, with a duration and a sample rate. |
+| `0x8805` | SingleMediaUpload | down |  | implemented | Upload one multimedia item by identifier. |
 | `0x8900` | TransparentDown | down |  | implemented |  |
 
 ## JT/T 1078 audio/video signalling
@@ -40,12 +67,15 @@
 | `0x1003` | AVAttributes | up |  | implemented |  |
 | `0x1205` | AVResourceList | up | yes | implemented |  |
 | `0x1206` | FileUploadComplete | up |  | implemented |  |
+| `0x9003` | QueryAVAttributes | down |  | implemented | Ask a terminal what it can encode. Empty body; 0x1003 already existed without it. |
 | `0x9101` | AVLiveRequest | down |  | implemented | Hands the terminal a relay address. Stream type 1 (sub-stream) is our default. |
 | `0x9102` | AVLiveControl | down |  | implemented |  |
+| `0x9105` | AVTransmissionStatus | down |  | implemented | Platform tells the terminal what packet loss it is seeing, so the terminal can adapt. |
 | `0x9201` | PlaybackRequest | down |  | implemented |  |
 | `0x9202` | PlaybackControl | down |  | implemented |  |
 | `0x9205` | QueryResourceList | down |  | implemented |  |
 | `0x9206` | FileUploadRequest | down |  | implemented | Instructs the terminal to push recordings to an FTP target. |
+| `0x9207` | FileUploadControl | down |  | implemented | Pause, resume or cancel an upload started by 0x9206. |
 
 ## T/JSATL12 active safety
 

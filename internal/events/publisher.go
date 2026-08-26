@@ -33,7 +33,7 @@ func TopicFor(kind string) string {
 		return TopicLocation
 	case "alarm":
 		return TopicAlarm
-	case "online", "offline":
+	case "online", "offline", "device-state":
 		return TopicLifecycle
 	case "multimedia":
 		return TopicMultimedia

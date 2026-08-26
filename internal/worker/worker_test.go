@@ -12,6 +12,7 @@ import (
 
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/ch"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/kafka"
+	"github.com/gurpreetsingh/jt-protocol-server/internal/store/pg"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/worker"
 	"github.com/gurpreetsingh/jt-protocol-server/pkg/jt808"
 	"github.com/gurpreetsingh/jt-protocol-server/pkg/jtid"
@@ -64,10 +65,12 @@ type statusWrite struct {
 }
 
 type fakeState struct {
-	mu       sync.Mutex
-	statuses []statusWrite
-	alarms   []string
-	offline  []jtid.CanonicalID
+	mu         sync.Mutex
+	statuses   []statusWrite
+	alarms     []string
+	offline    []jtid.CanonicalID
+	attributes []pg.DeviceAttributes
+	drivers    []pg.DriverSession
 }
 
 func (f *fakeState) UpdateStatus(_ context.Context, d jtid.CanonicalID, online bool,
@@ -93,6 +96,27 @@ func (f *fakeState) RecordAlarm(_ context.Context, _ jtid.CanonicalID, kind stri
 	defer f.mu.Unlock()
 	f.alarms = append(f.alarms, kind)
 	return nil
+}
+
+func (f *fakeState) RecordAttributes(_ context.Context, a pg.DeviceAttributes) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.attributes = append(f.attributes, a)
+	return nil
+}
+
+func (f *fakeState) RecordDriverSession(_ context.Context, d pg.DriverSession) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.drivers = append(f.drivers, d)
+	return nil
+}
+
+func (f *fakeState) recorded() (attrs []pg.DeviceAttributes, drivers []pg.DriverSession) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]pg.DeviceAttributes(nil), f.attributes...),
+		append([]pg.DriverSession(nil), f.drivers...)
 }
 
 func (f *fakeState) counts() (statuses int, alarms []string, offline int) {

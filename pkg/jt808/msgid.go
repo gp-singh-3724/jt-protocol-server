@@ -1,6 +1,9 @@
 package jt808
 
-import "strconv"
+import (
+	"slices"
+	"strconv"
+)
 
 //go:generate go run ../../tools/gen
 
@@ -69,6 +72,17 @@ type MessageMeta struct {
 func Meta(m MsgID) (MessageMeta, bool) {
 	meta, ok := msgMeta[m]
 	return meta, ok
+}
+
+// DeclaredIDs returns every identifier messages.yaml declares, sorted, so that
+// the registry and the documentation can be checked against the same list.
+func DeclaredIDs() []MsgID {
+	out := make([]MsgID, 0, len(msgMeta))
+	for id := range msgMeta {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // DirectionOf reports the direction implied by the identifier's range. This is

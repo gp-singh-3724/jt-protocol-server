@@ -142,17 +142,114 @@ func (m *Machine) dispatch(ev FrameReceived, h jt808.Header) []Action {
 		if !m.requireActive() {
 			return m.rejectUnauthenticated(h)
 		}
-		return []Action{CompleteCommand{
-			Serial: body.AckSerial,
-			Epoch:  m.epochFor(body.AckSerial),
-			Result: jt808.ResultOK,
-		}}
+		return m.answer(body.AckSerial, body)
+
+	// A terminal asking for the time is answered from this frame's receive
+	// time, which is the server clock and is authoritative. Handling it in the
+	// machine rather than in the shell keeps the machine pure: the time is
+	// already an input, carried on the event.
+	case *jt808.QueryServerTime:
+		return []Action{m.send(&jt808.QueryServerTimeResp{Time: ev.At}, "")}
+
+	case *jt808.QueryAttributesResp:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		// Published as well as correlated: the firmware version and ICCID are
+		// device state worth keeping, and a caller who asked is not the only
+		// party that wants to know.
+		return []Action{
+			m.ack(h, jt808.ResultOK),
+			m.answerUnserialised(jt808.MsgQueryAttributes, body),
+			Publish{Kind: EventDeviceState, Device: m.device, Msg: ev.Msg, At: ev.At},
+		}
+
+	case *jt808.UpgradeResult:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		// The terminal reports this whenever the upgrade finishes, which may be
+		// minutes later and on the far side of a reboot — so it is device
+		// state first and a command reply second. If the command is somehow
+		// still in flight it is completed; if it timed out long ago, the
+		// published event is still the record that the upgrade happened.
+		return []Action{
+			m.ack(h, jt808.ResultOK),
+			m.answerUnserialised(jt808.MsgUpgradePackage, body),
+			Publish{Kind: EventDeviceState, Device: m.device, Msg: ev.Msg, At: ev.At},
+		}
+
+	case *jt808.DriverIdentity:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		// Personal data: a name, a licence number, an identity number. It is
+		// published for storage and must never be logged above debug or become
+		// a metric label. See invariants 13 and 14.
+		//
+		// A terminal sends this unprompted when a card goes in or comes out, so
+		// the completion is opportunistic: usually there is no command waiting.
+		return []Action{
+			m.ack(h, jt808.ResultOK),
+			m.answerUnserialised(jt808.MsgQueryDriverIdentity, body),
+			Publish{Kind: EventDeviceState, Device: m.device, Msg: ev.Msg, At: ev.At},
+		}
+
+	case *jt808.CameraShotResp:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		// The identifiers are how the resulting image is fetched, so this is
+		// published as well as returned: a snapshot triggered by a schedule has
+		// no caller waiting on it.
+		acts := m.answer(body.AckSerial, body)
+		return append(acts, Publish{Kind: EventMultimedia, Device: m.device, Msg: ev.Msg, At: ev.At})
+
+	case *jt808.StoredMediaQueryResp:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		return m.answer(body.AckSerial, body)
+
+	case *jt808.QueryAreaOrRouteResp:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		return []Action{
+			m.ack(h, jt808.ResultOK),
+			m.answerUnserialised(jt808.MsgQueryAreaOrRoute, body),
+			Publish{Kind: EventDeviceState, Device: m.device, Msg: ev.Msg, At: ev.At},
+		}
 
 	default:
 		return []Action{
 			m.ack(h, jt808.ResultUnsupported),
 			Anomaly{Kind: "unhandled-message", Detail: h.MsgID.String()},
 		}
+	}
+}
+
+// answer completes a correlated command and carries the terminal's reply back
+// to whoever issued it.
+//
+// Without the body a query command returns a result code, which for "read this
+// device's parameters" is the least useful half of the answer.
+func (m *Machine) answer(ackSerial uint16, body jt808.Body) []Action {
+	return []Action{CompleteCommand{
+		Serial:   ackSerial,
+		Epoch:    m.epochFor(ackSerial),
+		Result:   jt808.ResultOK,
+		Response: body,
+	}}
+}
+
+// answerUnserialised completes a command whose reply echoes no serial, by
+// naming the command it answers. See [CompleteCommand.AnswersMsgID].
+func (m *Machine) answerUnserialised(query jt808.MsgID, body jt808.Body) Action {
+	return CompleteCommand{
+		Result:       jt808.ResultOK,
+		Response:     body,
+		AnswersMsgID: query,
 	}
 }
 

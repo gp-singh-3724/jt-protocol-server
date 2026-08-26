@@ -1,0 +1,37 @@
+JT/T 808-2019 StoredMediaUpload, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 88 03 40 10 01 00 00 08 61 23 45 67 89 01 23
+00 01 00 00 ff 26 08 26 13 30 00 26 08 26 14 30
+00 00 e0 7e
+
+-- want.json --
+{
+  "body": {
+    "Selection": {
+      "Kind": 0,
+      "Channel": 0,
+      "Event": 255,
+      "From": "2026-08-26T05:30:00Z",
+      "To": "2026-08-26T06:30:00Z"
+    },
+    "Delete": 0
+  },
+  "header": {
+    "MsgID": 34819,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 16,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

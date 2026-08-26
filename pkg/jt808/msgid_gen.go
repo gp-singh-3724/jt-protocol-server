@@ -13,6 +13,9 @@ const (
 
 	MsgTerminalLogout MsgID = 0x0003
 
+	// Terminal asks the platform for the time. Empty body.
+	MsgQueryServerTime MsgID = 0x0004
+
 	// Field widths differ between 2013 and 2019: manufacturer 5 vs 11 bytes,
 	// model 20 vs 30, terminal id 7 vs 30. Decoding with the wrong widths
 	// reads the plate colour out of the middle of the model string.
@@ -24,11 +27,25 @@ const (
 
 	MsgQueryParamsResp MsgID = 0x0104
 
+	// Terminal type, manufacturer, model, SIM ICCID, hardware and firmware
+	// versions.
+	MsgQueryAttributesResp MsgID = 0x0107
+
+	// Outcome of an OTA upgrade.
+	MsgUpgradeResult MsgID = 0x0108
+
 	// The highest-volume message. 28-byte fixed part plus a TLV extension
 	// list.
 	MsgLocationReport MsgID = 0x0200
 
 	MsgLocationQueryResp MsgID = 0x0201
+
+	// The areas or routes a terminal holds, encoded as in the matching set
+	// message.
+	MsgQueryAreaOrRouteResp MsgID = 0x0608
+
+	// Driver qualification card contents, reported on insertion and removal.
+	MsgDriverIdentity MsgID = 0x0702
 
 	// Blind-spot replay after a network outage. Hundreds of positions in one
 	// sub-packaged message — a real memory-pressure source.
@@ -38,6 +55,12 @@ const (
 
 	// Carries snapshot JPEG payloads. Volume driver — see admission control.
 	MsgMultimediaUpload MsgID = 0x0801
+
+	// Index of stored media, each with the location where it was recorded.
+	MsgStoredMediaQueryResp MsgID = 0x0802
+
+	// Result of 0x8801, with the multimedia identifiers it produced.
+	MsgCameraShotResp MsgID = 0x0805
 
 	// Where vendor-specific data lives, including SD card health and SIM
 	// ICCID/MSISDN, neither of which has a standard message.
@@ -61,6 +84,10 @@ const (
 	// Platform asks the terminal to resend specific missing sub-packages.
 	MsgRetransmitSubpackage MsgID = 0x8003
 
+	// Platform time as BCD[6]. The platform is authoritative; see invariant
+	// 10.
+	MsgQueryServerTimeResp MsgID = 0x8004
+
 	// Carries the auth code the terminal presents at 0x0102.
 	MsgTerminalRegisterResp MsgID = 0x8100
 
@@ -72,26 +99,92 @@ const (
 	// Reboot, factory reset, shutdown, and the OTA trigger.
 	MsgTerminalControl MsgID = 0x8105
 
+	// Query a named subset of parameters rather than all of them.
+	MsgQuerySpecificParams MsgID = 0x8106
+
+	// Ask a terminal what it is. Empty body.
+	MsgQueryAttributes MsgID = 0x8107
+
+	// OTA firmware. Always sub-packaged; the payload is a firmware image.
+	MsgUpgradePackage MsgID = 0x8108
+
 	MsgLocationQuery MsgID = 0x8201
 
 	// Temporary position-tracking interval and duration.
 	MsgTrackingControl MsgID = 0x8202
 
+	// Acknowledge a manual alarm, which is how an SOS press is cleared.
+	MsgAlarmConfirm MsgID = 0x8203
+
+	// 2019 addition. Empty body; the terminal's general response is the
+	// answer.
+	MsgLinkDetection MsgID = 0x8204
+
 	// GBK-encoded text for the driver display.
 	MsgTextMessage MsgID = 0x8300
+
+	// Define circular geofences.
+	MsgSetCircularArea MsgID = 0x8600
+
+	// Delete circular geofences; an empty list deletes all of them.
+	MsgDeleteCircularArea MsgID = 0x8601
+
+	// Define rectangular geofences.
+	MsgSetRectangularArea MsgID = 0x8602
+
+	// Delete rectangular geofences; an empty list deletes all of them.
+	MsgDeleteRectangularArea MsgID = 0x8603
+
+	// Define one polygon geofence by its vertices.
+	MsgSetPolygonArea MsgID = 0x8604
+
+	// Delete polygon geofences; an empty list deletes all of them.
+	MsgDeletePolygonArea MsgID = 0x8605
+
+	// Define a route as a chain of inflection points with per-section rules.
+	MsgSetRoute MsgID = 0x8606
+
+	// Delete routes; an empty list deletes all of them.
+	MsgDeleteRoute MsgID = 0x8607
+
+	// Ask which areas or routes a terminal holds.
+	MsgQueryAreaOrRoute MsgID = 0x8608
+
+	// Ask who is driving. Empty body.
+	MsgQueryDriverIdentity MsgID = 0x8702
 
 	MsgMultimediaUploadResp MsgID = 0x8800
 
 	// Immediate snapshot command; also drives periodic capture.
 	MsgCameraShot MsgID = 0x8801
 
+	// List stored media by type, channel, event and time window.
+	MsgStoredMediaQuery MsgID = 0x8802
+
+	// Upload stored media matching a query, optionally deleting it afterwards.
+	MsgStoredMediaUpload MsgID = 0x8803
+
+	// Start or stop audio recording, with a duration and a sample rate.
+	MsgRecordStart MsgID = 0x8804
+
+	// Upload one multimedia item by identifier.
+	MsgSingleMediaUpload MsgID = 0x8805
+
 	MsgTransparentDown MsgID = 0x8900
+
+	// Ask a terminal what it can encode. Empty body; 0x1003 already existed
+	// without it.
+	MsgQueryAVAttributes MsgID = 0x9003
 
 	// Hands the terminal a relay address. Stream type 1 (sub-stream) is our
 	// default.
 	MsgAVLiveRequest MsgID = 0x9101
 
 	MsgAVLiveControl MsgID = 0x9102
+
+	// Platform tells the terminal what packet loss it is seeing, so the
+	// terminal can adapt.
+	MsgAVTransmissionStatus MsgID = 0x9105
 
 	MsgPlaybackRequest MsgID = 0x9201
 
@@ -102,6 +195,9 @@ const (
 	// Instructs the terminal to push recordings to an FTP target.
 	MsgFileUploadRequest MsgID = 0x9206
 
+	// Pause, resume or cancel an upload started by 0x9206.
+	MsgFileUploadControl MsgID = 0x9207
+
 	// Directs the terminal to a separate attachment-upload server.
 	MsgAttachmentUploadCommand MsgID = 0x9208
 )
@@ -111,14 +207,21 @@ var msgNames = map[MsgID]string{
 	MsgTerminalGeneralResp:     "TerminalGeneralResp",
 	MsgHeartbeat:               "Heartbeat",
 	MsgTerminalLogout:          "TerminalLogout",
+	MsgQueryServerTime:         "QueryServerTime",
 	MsgTerminalRegister:        "TerminalRegister",
 	MsgTerminalAuth:            "TerminalAuth",
 	MsgQueryParamsResp:         "QueryParamsResp",
+	MsgQueryAttributesResp:     "QueryAttributesResp",
+	MsgUpgradeResult:           "UpgradeResult",
 	MsgLocationReport:          "LocationReport",
 	MsgLocationQueryResp:       "LocationQueryResp",
+	MsgQueryAreaOrRouteResp:    "QueryAreaOrRouteResp",
+	MsgDriverIdentity:          "DriverIdentity",
 	MsgBulkLocationUpload:      "BulkLocationUpload",
 	MsgMultimediaEvent:         "MultimediaEvent",
 	MsgMultimediaUpload:        "MultimediaUpload",
+	MsgStoredMediaQueryResp:    "StoredMediaQueryResp",
+	MsgCameraShotResp:          "CameraShotResp",
 	MsgTransparentUp:           "TransparentUp",
 	MsgAVAttributes:            "AVAttributes",
 	MsgAVResourceList:          "AVResourceList",
@@ -128,22 +231,45 @@ var msgNames = map[MsgID]string{
 	MsgAttachmentFileComplete:  "AttachmentFileComplete",
 	MsgPlatformGeneralResp:     "PlatformGeneralResp",
 	MsgRetransmitSubpackage:    "RetransmitSubpackage",
+	MsgQueryServerTimeResp:     "QueryServerTimeResp",
 	MsgTerminalRegisterResp:    "TerminalRegisterResp",
 	MsgSetParams:               "SetParams",
 	MsgQueryParams:             "QueryParams",
 	MsgTerminalControl:         "TerminalControl",
+	MsgQuerySpecificParams:     "QuerySpecificParams",
+	MsgQueryAttributes:         "QueryAttributes",
+	MsgUpgradePackage:          "UpgradePackage",
 	MsgLocationQuery:           "LocationQuery",
 	MsgTrackingControl:         "TrackingControl",
+	MsgAlarmConfirm:            "AlarmConfirm",
+	MsgLinkDetection:           "LinkDetection",
 	MsgTextMessage:             "TextMessage",
+	MsgSetCircularArea:         "SetCircularArea",
+	MsgDeleteCircularArea:      "DeleteCircularArea",
+	MsgSetRectangularArea:      "SetRectangularArea",
+	MsgDeleteRectangularArea:   "DeleteRectangularArea",
+	MsgSetPolygonArea:          "SetPolygonArea",
+	MsgDeletePolygonArea:       "DeletePolygonArea",
+	MsgSetRoute:                "SetRoute",
+	MsgDeleteRoute:             "DeleteRoute",
+	MsgQueryAreaOrRoute:        "QueryAreaOrRoute",
+	MsgQueryDriverIdentity:     "QueryDriverIdentity",
 	MsgMultimediaUploadResp:    "MultimediaUploadResp",
 	MsgCameraShot:              "CameraShot",
+	MsgStoredMediaQuery:        "StoredMediaQuery",
+	MsgStoredMediaUpload:       "StoredMediaUpload",
+	MsgRecordStart:             "RecordStart",
+	MsgSingleMediaUpload:       "SingleMediaUpload",
 	MsgTransparentDown:         "TransparentDown",
+	MsgQueryAVAttributes:       "QueryAVAttributes",
 	MsgAVLiveRequest:           "AVLiveRequest",
 	MsgAVLiveControl:           "AVLiveControl",
+	MsgAVTransmissionStatus:    "AVTransmissionStatus",
 	MsgPlaybackRequest:         "PlaybackRequest",
 	MsgPlaybackControl:         "PlaybackControl",
 	MsgQueryResourceList:       "QueryResourceList",
 	MsgFileUploadRequest:       "FileUploadRequest",
+	MsgFileUploadControl:       "FileUploadControl",
 	MsgAttachmentUploadCommand: "AttachmentUploadCommand",
 }
 
@@ -152,14 +278,21 @@ var msgMeta = map[MsgID]MessageMeta{
 	MsgTerminalGeneralResp:     {Name: "TerminalGeneralResp", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgHeartbeat:               {Name: "Heartbeat", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgTerminalLogout:          {Name: "TerminalLogout", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgQueryServerTime:         {Name: "QueryServerTime", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x8004},
 	MsgTerminalRegister:        {Name: "TerminalRegister", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x8100},
 	MsgTerminalAuth:            {Name: "TerminalAuth", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgQueryParamsResp:         {Name: "QueryParamsResp", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgQueryAttributesResp:     {Name: "QueryAttributesResp", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgUpgradeResult:           {Name: "UpgradeResult", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgLocationReport:          {Name: "LocationReport", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgLocationQueryResp:       {Name: "LocationQueryResp", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgQueryAreaOrRouteResp:    {Name: "QueryAreaOrRouteResp", Dir: Uplink, Family: "808", Subpackage: true, Ack: 0x0000},
+	MsgDriverIdentity:          {Name: "DriverIdentity", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgBulkLocationUpload:      {Name: "BulkLocationUpload", Dir: Uplink, Family: "808", Subpackage: true, Ack: 0x0000},
 	MsgMultimediaEvent:         {Name: "MultimediaEvent", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgMultimediaUpload:        {Name: "MultimediaUpload", Dir: Uplink, Family: "808", Subpackage: true, Ack: 0x8800},
+	MsgStoredMediaQueryResp:    {Name: "StoredMediaQueryResp", Dir: Uplink, Family: "808", Subpackage: true, Ack: 0x0000},
+	MsgCameraShotResp:          {Name: "CameraShotResp", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgTransparentUp:           {Name: "TransparentUp", Dir: Uplink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgAVAttributes:            {Name: "AVAttributes", Dir: Uplink, Family: "1078", Subpackage: false, Ack: 0x0000},
 	MsgAVResourceList:          {Name: "AVResourceList", Dir: Uplink, Family: "1078", Subpackage: true, Ack: 0x0000},
@@ -169,21 +302,44 @@ var msgMeta = map[MsgID]MessageMeta{
 	MsgAttachmentFileComplete:  {Name: "AttachmentFileComplete", Dir: Uplink, Family: "jsatl", Subpackage: false, Ack: 0x0000},
 	MsgPlatformGeneralResp:     {Name: "PlatformGeneralResp", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgRetransmitSubpackage:    {Name: "RetransmitSubpackage", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgQueryServerTimeResp:     {Name: "QueryServerTimeResp", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgTerminalRegisterResp:    {Name: "TerminalRegisterResp", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgSetParams:               {Name: "SetParams", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgQueryParams:             {Name: "QueryParams", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0104},
 	MsgTerminalControl:         {Name: "TerminalControl", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgQuerySpecificParams:     {Name: "QuerySpecificParams", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0104},
+	MsgQueryAttributes:         {Name: "QueryAttributes", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0107},
+	MsgUpgradePackage:          {Name: "UpgradePackage", Dir: Downlink, Family: "808", Subpackage: true, Ack: 0x0108},
 	MsgLocationQuery:           {Name: "LocationQuery", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0201},
 	MsgTrackingControl:         {Name: "TrackingControl", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgAlarmConfirm:            {Name: "AlarmConfirm", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgLinkDetection:           {Name: "LinkDetection", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgTextMessage:             {Name: "TextMessage", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgSetCircularArea:         {Name: "SetCircularArea", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgDeleteCircularArea:      {Name: "DeleteCircularArea", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgSetRectangularArea:      {Name: "SetRectangularArea", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgDeleteRectangularArea:   {Name: "DeleteRectangularArea", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgSetPolygonArea:          {Name: "SetPolygonArea", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgDeletePolygonArea:       {Name: "DeletePolygonArea", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgSetRoute:                {Name: "SetRoute", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgDeleteRoute:             {Name: "DeleteRoute", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgQueryAreaOrRoute:        {Name: "QueryAreaOrRoute", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0608},
+	MsgQueryDriverIdentity:     {Name: "QueryDriverIdentity", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0702},
 	MsgMultimediaUploadResp:    {Name: "MultimediaUploadResp", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgCameraShot:              {Name: "CameraShot", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgStoredMediaQuery:        {Name: "StoredMediaQuery", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0802},
+	MsgStoredMediaUpload:       {Name: "StoredMediaUpload", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgRecordStart:             {Name: "RecordStart", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgSingleMediaUpload:       {Name: "SingleMediaUpload", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgTransparentDown:         {Name: "TransparentDown", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgQueryAVAttributes:       {Name: "QueryAVAttributes", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x1003},
 	MsgAVLiveRequest:           {Name: "AVLiveRequest", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
 	MsgAVLiveControl:           {Name: "AVLiveControl", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
+	MsgAVTransmissionStatus:    {Name: "AVTransmissionStatus", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
 	MsgPlaybackRequest:         {Name: "PlaybackRequest", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
 	MsgPlaybackControl:         {Name: "PlaybackControl", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
 	MsgQueryResourceList:       {Name: "QueryResourceList", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x1205},
 	MsgFileUploadRequest:       {Name: "FileUploadRequest", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
+	MsgFileUploadControl:       {Name: "FileUploadControl", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
 	MsgAttachmentUploadCommand: {Name: "AttachmentUploadCommand", Dir: Downlink, Family: "jsatl", Subpackage: false, Ack: 0x0000},
 }
