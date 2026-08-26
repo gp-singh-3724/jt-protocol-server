@@ -146,6 +146,8 @@ func (r *Relay) deliver(s *Session, frame *jt1078.Frame) {
 	for _, sub := range subs {
 		select {
 		case sub.ch <- frame:
+		case <-sub.done:
+			// The viewer detached between the snapshot and this send.
 		default:
 			// The viewer is not keeping up. Dropping is right for live video:
 			// buffering would grow the delay without ever recovering, and a

@@ -22,6 +22,9 @@ func runMedia(args []string) error {
 	devicesFile := fs.String("devices", "", "JSON file of provisioned devices")
 	maxSessions := fs.Int("max-sessions", 500, "concurrent stream ceiling for this node")
 	allowH265 := fs.Bool("allow-h265", false, "accept H.265, which no browser can play without transcoding")
+	whepAddr := fs.String("whep-addr", ":8090", "WebRTC signalling address; empty disables browser delivery")
+	maxViewers := fs.Int("max-viewers", 500, "concurrent browser viewers")
+	stun := fs.String("stun", "stun:stun.l.google.com:19302", "STUN server; empty for same-network viewers only")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
 	logFormat := fs.String("log-format", "json", "json or text")
 	if err := fs.Parse(args); err != nil {
@@ -67,6 +70,35 @@ func runMedia(args []string) error {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- relay.Serve(ctx) }()
 
+	shutdown := []app.Step{{Name: "close-media-relay", Do: relay.Close}}
+
+	// Browser delivery is optional. Without it the relay still ingests and
+	// fans out frames, which is enough for recording and for another consumer
+	// to attach — it just has no viewer.
+	if *whepAddr != "" {
+		whepCfg := media.DefaultWebRTCConfig()
+		whepCfg.Addr = *whepAddr
+		whepCfg.MaxViewers = *maxViewers
+		if *stun == "" {
+			whepCfg.ICEServers = nil
+		} else {
+			whepCfg.ICEServers = []string{*stun}
+		}
+
+		whep, err := media.NewWebRTCServer(whepCfg, relay, log)
+		if err != nil {
+			return err
+		}
+		go func() {
+			if err := whep.ListenAndServe(ctx); err != nil {
+				log.Error("webrtc signalling failed", "err", err)
+			}
+		}()
+		// Viewers are dropped before the relay stops, so a browser sees a
+		// closed connection rather than a stream that silently goes quiet.
+		shutdown = append([]app.Step{{Name: "close-viewers", Do: whep.Shutdown}}, shutdown...)
+	}
+
 	select {
 	case err := <-serveErr:
 		if err != nil {
@@ -76,7 +108,5 @@ func runMedia(args []string) error {
 		log.Info("shutdown signal received")
 	}
 
-	return app.Shutdown(ctx, log, cfg.IdleTimeout,
-		app.Step{Name: "close-media-relay", Do: relay.Close},
-	)
+	return app.Shutdown(ctx, log, cfg.IdleTimeout, shutdown...)
 }

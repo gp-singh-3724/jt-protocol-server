@@ -85,27 +85,39 @@ func (k StreamKey) String() string { return fmt.Sprintf("%s/ch%d", k.Device, k.C
 // Subscriber receives assembled frames.
 //
 // Frames are delivered on a bounded channel. A subscriber that stops draining
-// is closed rather than allowed to accumulate: this is live video, and a viewer
+// loses frames rather than accumulating them: this is live video, and a viewer
 // falling behind should see a gap, not a growing delay.
+//
+// The frame channel is deliberately never closed. Closing it would race with a
+// concurrent delivery — the relay snapshots subscribers under lock and sends
+// outside it, so a send can always be in flight when a viewer detaches, and
+// sending on a closed channel panics. Termination is signalled by Done instead,
+// which is safe to close because only Close writes to it.
 type Subscriber struct {
 	// Frames delivers assembled frames until the subscription ends.
 	Frames <-chan *jt1078.Frame
 
 	key     StreamKey
 	ch      chan *jt1078.Frame
+	done    chan struct{}
 	relay   *Relay
 	once    sync.Once
 	dropped atomic.Uint64
 }
 
+// Done is closed when the subscription ends. Consumers select on it alongside
+// Frames rather than relying on a channel close.
+func (s *Subscriber) Done() <-chan struct{} { return s.done }
+
 // Dropped reports how many frames this subscriber missed by falling behind.
 func (s *Subscriber) Dropped() uint64 { return s.dropped.Load() }
 
-// Close ends the subscription.
+// Close ends the subscription. It is safe to call more than once, and safe to
+// call while a delivery is in flight.
 func (s *Subscriber) Close() {
 	s.once.Do(func() {
 		s.relay.unsubscribe(s)
-		close(s.ch)
+		close(s.done)
 	})
 }
 
@@ -309,7 +321,11 @@ func (r *Relay) Close(ctx context.Context) error {
 // after a viewer has asked for it.
 func (r *Relay) Subscribe(key StreamKey) *Subscriber {
 	ch := make(chan *jt1078.Frame, r.cfg.SubscriberQueue)
-	sub := &Subscriber{Frames: ch, key: key, ch: ch, relay: r}
+	sub := &Subscriber{
+		Frames: ch, key: key, ch: ch,
+		done:  make(chan struct{}),
+		relay: r,
+	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
