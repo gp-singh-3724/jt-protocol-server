@@ -369,3 +369,15 @@ func generateID() string {
 
 // Snapshot returns the current metric counters.
 func (s *Server) Snapshot() Snapshot { return s.metrics.Snapshot() }
+
+// Deliver hands a command to a device connected to this instance. It reports
+// false when the device is not here, which is the caller's cue to route it.
+//
+// This satisfies the Deliverer interface the command dispatcher declares.
+func (s *Server) Deliver(device jtid.CanonicalID, commandID string, body jt808.Body) bool {
+	conn, ok := s.Lookup(device)
+	if !ok {
+		return false
+	}
+	return conn.Deliver(commandID, body)
+}

@@ -10,6 +10,7 @@ import (
 
 	"go.uber.org/goleak"
 
+	"github.com/gurpreetsingh/jt-protocol-server/internal/command"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/device"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/events"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/gateway"
@@ -37,7 +38,8 @@ type harness struct {
 	registry *session.Memory
 	sink     *events.MemorySink
 	pub      *events.Publisher
-	commands *recordingCommands
+	commands *command.Dispatcher
+	cmdStore *command.MemoryStore
 	addr     string
 	cancel   context.CancelFunc
 	done     chan struct{}
@@ -61,18 +63,36 @@ func newHarness(t *testing.T, cfg gateway.Config, imeis []jtid.IMEI) *harness {
 	reg := session.NewMemory(nil)
 	sink := events.NewMemorySink()
 	pub := events.NewPublisher(sink, 4096, 2)
-	cmds := &recordingCommands{}
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cmdStore := command.NewMemoryStore()
+
+	// The gateway needs a command sink and the dispatcher needs the gateway,
+	// so the dispatcher is built after the server and handed in through a
+	// forwarder. Using the real dispatcher rather than a fake is what makes
+	// this an end-to-end test of the command path.
+	sinkRef := &sinkForwarder{}
 
 	srv, err := gateway.NewServer(cfg, gateway.Options{
 		Provisioner: store,
 		Registry:    reg,
 		Publisher:   pub,
-		Commands:    cmds,
-		Logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Commands:    sinkRef,
+		Logger:      quiet,
 	})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
 	}
+
+	cmdCfg := command.DefaultConfig()
+	cmdCfg.Timeout = 2 * time.Second
+	dispatcher := command.New(cmdCfg, command.Options{
+		Locator:   reg,
+		Local:     srv,
+		Store:     cmdStore,
+		GatewayID: srv.ID(),
+		Logger:    quiet,
+	})
+	sinkRef.set(dispatcher)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	if err := srv.Listen(ctx); err != nil {
@@ -82,7 +102,8 @@ func newHarness(t *testing.T, cfg gateway.Config, imeis []jtid.IMEI) *harness {
 
 	h := &harness{
 		server: srv, store: store, registry: reg, sink: sink, pub: pub,
-		commands: cmds, addr: srv.Addr().String(), cancel: cancel,
+		commands: dispatcher, cmdStore: cmdStore,
+		addr: srv.Addr().String(), cancel: cancel,
 		done: make(chan struct{}),
 	}
 
@@ -97,6 +118,7 @@ func newHarness(t *testing.T, cfg gateway.Config, imeis []jtid.IMEI) *harness {
 		defer drainCancel()
 		_ = srv.Drain(drainCtx)
 		<-h.done
+		_ = dispatcher.Close()
 		_ = pub.Close()
 	})
 	return h
@@ -248,8 +270,9 @@ func TestAlarmsReachTheAlarmStream(t *testing.T) {
 	}
 }
 
-// TestCommandRoundTrip drives a platform-issued command through the registry,
-// onto the wire, and back via the terminal's acknowledgement.
+// TestCommandRoundTrip drives a platform-issued command through the real
+// dispatcher: registry lookup, local delivery, onto the wire, and back via the
+// terminal's acknowledgement resolved by serial and epoch.
 func TestCommandRoundTrip(t *testing.T) {
 	fleetCfg := simulator.DefaultFleetConfig()
 	fleetCfg.Devices = 1
@@ -258,7 +281,7 @@ func TestCommandRoundTrip(t *testing.T) {
 
 	h := newHarness(t, testConfig(), fleet.IMEIs())
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	done := make(chan struct{})
 	go func() { defer close(done); fleet.Run(ctx, h.addr) }()
@@ -274,25 +297,40 @@ func TestCommandRoundTrip(t *testing.T) {
 		t.Errorf("registry points at %q, want this instance %q", info.GatewayID, h.server.ID())
 	}
 
-	conn, ok := h.server.Lookup(target)
-	if !ok {
-		t.Fatal("no live connection for a registered device")
-	}
-	if !conn.Deliver("cmd-1", &jt808.QueryParams{}) {
-		t.Fatal("command was not accepted for delivery")
+	cmd, err := h.commands.Send(ctx, target, &jt808.QueryParams{}, command.SourceAPI)
+	if err != nil {
+		t.Fatalf("Send() error = %v", err)
 	}
 
-	waitFor(t, 2*time.Second, func() bool { return h.commands.count() > 0 })
+	waitCtx, waitCancel := context.WithTimeout(ctx, 3*time.Second)
+	defer waitCancel()
+	done2, err := h.commands.Wait(waitCtx, cmd.ID)
+	if err != nil {
+		t.Fatalf("Wait() error = %v", err)
+	}
+
+	if done2.State != command.StateAcked {
+		t.Errorf("State = %v, want acked", done2.State)
+	}
+	if !done2.OK() {
+		t.Errorf("command result = %d, want OK", done2.Result)
+	}
+	if done2.Latency() <= 0 {
+		t.Error("command latency was not recorded")
+	}
+
+	// The audit trail must show the whole lifecycle, not just the outcome.
+	stored, ok := h.cmdStore.Get(cmd.ID)
+	if !ok {
+		t.Fatal("command absent from the audit trail")
+	}
+	if stored.SentAt.IsZero() {
+		t.Error("audit trail does not record when the command reached the wire")
+	}
+
 	cancel()
 	<-done
-
-	results := h.commands.results()
-	if len(results) == 0 {
-		t.Fatal("command never completed")
-	}
-	if results[0].Result != jt808.ResultOK {
-		t.Errorf("command result = %d, want OK", results[0].Result)
-	}
+	t.Logf("command %s acked in %s", cmd.ID, done2.Latency().Round(time.Millisecond))
 }
 
 // TestAdversarialTrafficDoesNotKillTheGateway feeds deliberately malformed
@@ -363,23 +401,37 @@ func TestDrainRemovesRegistryEntries(t *testing.T) {
 	<-done
 }
 
-type recordingCommands struct {
-	mu   sync.Mutex
-	seen []gateway.CommandResult
+// sinkForwarder breaks the construction cycle between the server and the
+// dispatcher: the server needs a sink at build time, the dispatcher needs the
+// server. Calls before the dispatcher is set are dropped, which cannot happen
+// in practice because nothing is accepted until Serve starts.
+type sinkForwarder struct {
+	mu   sync.RWMutex
+	sink gateway.CommandSink
 }
 
-func (r *recordingCommands) Complete(_ context.Context, res gateway.CommandResult) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.seen = append(r.seen, res)
+func (f *sinkForwarder) set(s gateway.CommandSink) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sink = s
 }
 
-func (r *recordingCommands) count() int { return len(r.results()) }
+func (f *sinkForwarder) get() gateway.CommandSink {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.sink
+}
 
-func (r *recordingCommands) results() []gateway.CommandResult {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]gateway.CommandResult(nil), r.seen...)
+func (f *sinkForwarder) Sent(ctx context.Context, ev gateway.CommandSent) {
+	if s := f.get(); s != nil {
+		s.Sent(ctx, ev)
+	}
+}
+
+func (f *sinkForwarder) Complete(ctx context.Context, res gateway.CommandResult) {
+	if s := f.get(); s != nil {
+		s.Complete(ctx, res)
+	}
 }
 
 // waitFor polls until cond holds or the deadline passes. Polling is used rather

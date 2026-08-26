@@ -113,6 +113,18 @@ type Publisher interface {
 	Publish(ctx context.Context, ev DeviceEvent) error
 }
 
+// CommandSent reports that a command reached the socket, carrying the
+// correlation key the terminal will echo back.
+//
+// The serial is only known at write time, which is why this is a separate
+// notification rather than something the issuer could record itself.
+type CommandSent struct {
+	CommandID string
+	Device    jtid.CanonicalID
+	Serial    uint16
+	Epoch     uint32
+}
+
 // CommandResult reports the outcome of a correlated command.
 type CommandResult struct {
 	CommandID string
@@ -122,8 +134,11 @@ type CommandResult struct {
 	Result    uint8
 }
 
-// CommandSink receives command outcomes so the issuing API can report them.
+// CommandSink receives command progress so the issuing API can report it.
 type CommandSink interface {
+	// Sent is called once a command has been written to the terminal.
+	Sent(ctx context.Context, ev CommandSent)
+	// Complete is called when the command reaches a terminal state.
 	Complete(ctx context.Context, res CommandResult)
 }
 

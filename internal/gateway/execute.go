@@ -82,6 +82,18 @@ func (c *Conn) doSend(ctx context.Context, a session.Send) {
 		c.srv.wirelog.Record(h.DeviceID, false, frame, c.srv.now())
 	}
 
+	if a.CommandID != "" && c.srv.commands != nil {
+		// Reported before the write is attempted: the correlation entry must
+		// exist before any acknowledgement could arrive, and on a fast local
+		// link the reply can beat a deferred notification.
+		c.srv.commands.Sent(ctx, CommandSent{
+			CommandID: a.CommandID,
+			Device:    c.machine.Device(),
+			Serial:    a.Serial,
+			Epoch:     a.Epoch,
+		})
+	}
+
 	if err := c.enqueue(frame); err != nil {
 		// A command that could not be queued is failed immediately rather than
 		// left pending: the API must not report a command as in flight when
