@@ -142,6 +142,9 @@ const (
 	// matters: a firmware version from before a reboot must not overtake the
 	// one from after it.
 	EventDeviceState = "device-state"
+	// EventAttachment covers an active-safety alarm's file manifest. It shares
+	// the multimedia topic, because what it describes is media.
+	EventAttachment = "attachment"
 )
 
 // SetTimer arms or re-arms a timer.
@@ -193,6 +196,21 @@ type Anomaly struct {
 	// that would become a metric label — see invariant 13.
 	Detail string
 }
+
+// AnnounceAttachment registers what a terminal is about to upload for an
+// active-safety alarm.
+//
+// The payload stays as bytes here because decoding it belongs to pkg/jtsatl,
+// and this machine deliberately does not depend on an extension whose framing
+// is still unconfirmed against hardware. The shell decodes it.
+type AnnounceAttachment struct {
+	Device jtid.CanonicalID
+	// Payload is the 0x1210 body, copied.
+	Payload []byte
+	At      time.Time
+}
+
+func (AnnounceAttachment) isAction() {}
 
 // CompleteCommand reports the outcome of a correlated command.
 type CompleteCommand struct {

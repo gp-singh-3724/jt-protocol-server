@@ -72,6 +72,7 @@ func runGateway(args []string) error {
 
 	var registry gateway.Registry = session.NewMemory(nil)
 	var router *redisstore.Router
+	var announcer gateway.AttachmentAnnouncer
 	if *redisAddr != "" {
 		client := goredis.NewUniversalClient(&goredis.UniversalOptions{Addrs: []string{*redisAddr}})
 		if err := client.Ping(ctx).Err(); err != nil {
@@ -79,6 +80,9 @@ func runGateway(args []string) error {
 		}
 		registry = redisstore.NewWithClient(client, "")
 		router = redisstore.NewRouter(client, redisstore.RouterOptions{Logger: log})
+		// Attachment manifests announced here are read by whichever attachment
+		// server the terminal is sent to, which is a different process.
+		announcer = redisstore.NewManifests(client, redisstore.ManifestOptions{})
 		closeBackends = append(closeBackends, app.Step{
 			Name: "close-redis", Do: func(context.Context) error { return client.Close() },
 		})
@@ -127,6 +131,7 @@ func runGateway(args []string) error {
 		Registry:    registry,
 		Publisher:   publisher,
 		WireLog:     wire,
+		Announcer:   announcer,
 		Logger:      log,
 	})
 	if err != nil {

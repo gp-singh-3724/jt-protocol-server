@@ -18,7 +18,7 @@ func (s *Server) accept(ctx context.Context, pkt *jtsatl.FilePacket) error {
 	now := s.now()
 	s.expire(now)
 
-	manifest, file, ok := s.match(pkt.Name)
+	manifest, file, ok := s.match(ctx, pkt.Name)
 	if !ok {
 		// A file for an alarm nobody announced. Refusing is what stops this
 		// port being a way to write into object storage, and it is also the
@@ -91,11 +91,19 @@ func (p *partialFile) covered(end int) bool { return end >= int(p.declared) }
 // Terminals name attachment files with an encoding of the alarm they belong to,
 // but the exact scheme is vendor-specific. Matching on the manifest's declared
 // names is the only reading that works without knowing it.
-func (s *Server) match(name string) (*Manifest, jtsatl.FileInfo, bool) {
+func (s *Server) match(ctx context.Context, name string) (*Manifest, jtsatl.FileInfo, bool) {
+	base := path.Base(strings.ReplaceAll(name, "\\", "/"))
+
+	if m, f, ok := s.matchLocal(base, name); ok {
+		return m, f, true
+	}
+	return s.matchRemote(ctx, base)
+}
+
+func (s *Server) matchLocal(base, name string) (*Manifest, jtsatl.FileInfo, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	base := path.Base(strings.ReplaceAll(name, "\\", "/"))
 	for _, m := range s.manifests {
 		for _, f := range m.Files {
 			if f.Name == base || f.Name == name {
@@ -104,6 +112,42 @@ func (s *Server) match(name string) (*Manifest, jtsatl.FileInfo, bool) {
 		}
 	}
 	return nil, jtsatl.FileInfo{}, false
+}
+
+// matchRemote asks the manifest source and, on a hit, adopts the manifest
+// locally so the rest of the alarm's files resolve without another round trip.
+func (s *Server) matchRemote(ctx context.Context, base string) (*Manifest, jtsatl.FileInfo, bool) {
+	if s.source == nil {
+		return nil, jtsatl.FileInfo{}, false
+	}
+	remote, err := s.source.LookupByFile(ctx, base)
+	if err != nil {
+		// Includes the ambiguous case, where more than one live alarm declared
+		// this name. Refusing is the point: attributing the file to either
+		// would be a guess, and the wrong guess attaches one vehicle's video to
+		// another vehicle's alarm.
+		s.log.Debug("no manifest for attachment", "err", err)
+		return nil, jtsatl.FileInfo{}, false
+	}
+
+	id, err := jtsatl.ParseAlarmIdentifier(remote.Identifier)
+	if err != nil {
+		s.log.Warn("manifest carries an unparseable alarm identifier", "err", err)
+		return nil, jtsatl.FileInfo{}, false
+	}
+
+	m := Manifest{
+		Device: remote.Device, Identifier: id, AlarmNumber: remote.AlarmNumber,
+		ExpiresAt: s.now().Add(s.cfg.SessionTTL),
+	}
+	for _, f := range remote.Files {
+		m.Files = append(m.Files, jtsatl.FileInfo{Name: f.Name, Type: f.Type, Size: f.Size})
+	}
+	if err := s.Announce(m); err != nil {
+		s.log.Warn("adopting a remote manifest was refused", "err", err)
+		return nil, jtsatl.FileInfo{}, false
+	}
+	return s.matchLocal(base, base)
 }
 
 // persist stores a completed attachment and retires its manifest entry.

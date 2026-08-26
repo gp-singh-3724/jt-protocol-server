@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -14,6 +15,10 @@ var (
 	ErrTruncated = errors.New("jtsatl: alarm body truncated")
 	// ErrInvalidBCD means a timestamp nibble was not a decimal digit.
 	ErrInvalidBCD = errors.New("jtsatl: invalid BCD")
+
+	// ErrMalformedIdentifier means a string is not an alarm identifier in the
+	// form [AlarmIdentifier.String] produces.
+	ErrMalformedIdentifier = errors.New("jtsatl: malformed alarm identifier")
 )
 
 // TLV tags carried inside a 0x0200 location report's extension list.
@@ -137,6 +142,46 @@ const alarmIdentifierLen = 16
 func (a AlarmIdentifier) String() string {
 	return fmt.Sprintf("%s-%s-%d",
 		strings.TrimSpace(a.TerminalID), a.Time.UTC().Format("20060102150405"), a.Sequence)
+}
+
+// ParseAlarmIdentifier is the inverse of [AlarmIdentifier.String].
+//
+// It exists because the identifier crosses a process boundary as a string: the
+// gateway that receives an alarm announcement and the attachment server that
+// receives its files are different processes, and the manifest between them is
+// stored keyed by this form.
+//
+// Only the fields String writes are recovered. The attachment count and the
+// reserved byte are not in the string form and come back zero, which is
+// correct for what the string is used for — correlation and object prefixes —
+// and would be wrong for anything that re-encoded it onto the wire.
+func ParseAlarmIdentifier(s string) (AlarmIdentifier, error) {
+	// The terminal identifier can itself contain a dash, so the split is from
+	// the right: the last two fields are fixed-shape and the rest is the name.
+	lastDash := strings.LastIndex(s, "-")
+	if lastDash < 0 {
+		return AlarmIdentifier{}, fmt.Errorf("%w: %q has no sequence", ErrMalformedIdentifier, s)
+	}
+	seq, err := strconv.ParseUint(s[lastDash+1:], 10, 8)
+	if err != nil {
+		return AlarmIdentifier{}, fmt.Errorf("%w: %q has no sequence", ErrMalformedIdentifier, s)
+	}
+
+	rest := s[:lastDash]
+	timeDash := strings.LastIndex(rest, "-")
+	if timeDash < 0 {
+		return AlarmIdentifier{}, fmt.Errorf("%w: %q has no timestamp", ErrMalformedIdentifier, s)
+	}
+	t, err := time.Parse("20060102150405", rest[timeDash+1:])
+	if err != nil {
+		return AlarmIdentifier{}, fmt.Errorf("%w: %q has no timestamp", ErrMalformedIdentifier, s)
+	}
+
+	return AlarmIdentifier{
+		TerminalID: rest[:timeDash],
+		Time:       t.UTC(),
+		Sequence:   uint8(seq),
+	}, nil
 }
 
 // Zero reports whether the identifier is unset, which some firmware emits on a

@@ -208,3 +208,45 @@ func TestASnapshotResultIsPublishedAsWellAsReturned(t *testing.T) {
 		t.Errorf("published as %q, want %q", pub.Kind, session.EventMultimedia)
 	}
 }
+
+func TestAnAttachmentManifestIsAnnounced(t *testing.T) {
+	t.Parallel()
+
+	m := session.New(session.DefaultConfig)
+	authenticate(t, m)
+
+	payload := []byte{0xde, 0xad, 0xbe, 0xef}
+	acts := m.Step(frame(jt808.MsgAttachmentInfo, 30, &jt808.AttachmentInfo{Payload: payload}))
+
+	// Without this the entire active-safety attachment path is dead: the
+	// attachment server refuses a file whose alarm was never announced, and
+	// nothing else announces.
+	ann := findAction[session.AnnounceAttachment](acts)
+	if ann == nil {
+		t.Fatal("a 0x1210 announced nothing")
+	}
+	if string(ann.Payload) != string(payload) {
+		t.Errorf("payload = %x, want %x", ann.Payload, payload)
+	}
+	// The machine passes bytes rather than decoding them: T/JSATL12's framing
+	// is unconfirmed against hardware, and the pure machine does not depend on
+	// an extension that may still change.
+	if findAction[session.Publish](acts) == nil {
+		t.Error("the alarm manifest was not published")
+	}
+	if findAction[session.Send](acts) == nil {
+		t.Error("the terminal was not acknowledged")
+	}
+}
+
+func TestAnUnauthenticatedDeviceCannotAnnounceAnAttachment(t *testing.T) {
+	t.Parallel()
+
+	m := session.New(session.DefaultConfig)
+	m.Start()
+
+	acts := m.Step(frame(jt808.MsgAttachmentInfo, 1, &jt808.AttachmentInfo{Payload: []byte{1}}))
+	if findAction[session.AnnounceAttachment](acts) != nil {
+		t.Error("an unauthenticated device reserved attachment budget")
+	}
+}

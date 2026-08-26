@@ -35,7 +35,7 @@ func TopicFor(kind string) string {
 		return TopicAlarm
 	case "online", "offline", "device-state":
 		return TopicLifecycle
-	case "multimedia":
+	case "multimedia", "attachment":
 		return TopicMultimedia
 	case "passthrough":
 		return TopicPassthrough

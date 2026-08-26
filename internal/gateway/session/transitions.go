@@ -169,6 +169,38 @@ func (m *Machine) dispatch(ev FrameReceived, h jt808.Header) []Action {
 		return append(m.answer(body.AckSerial, body),
 			Publish{Kind: EventMultimedia, Device: m.device, Msg: ev.Msg, At: ev.At})
 
+	case *jt808.AttachmentInfo:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		// The manifest for an active-safety alarm: what the terminal is about
+		// to upload, announced on this connection before it opens a separate
+		// one to the attachment server.
+		//
+		// Announcing is the whole point. The attachment server refuses a file
+		// whose alarm was never announced — accepting one would mean storing
+		// evidence with nothing to attach it to, and would let anything that
+		// can reach that port write into object storage. Without this branch
+		// the entire active-safety attachment path is dead.
+		return []Action{
+			m.ack(h, jt808.ResultOK),
+			AnnounceAttachment{Device: m.device, Payload: body.Payload, At: ev.At},
+			Publish{Kind: EventAttachment, Device: m.device, Msg: ev.Msg, At: ev.At},
+		}
+
+	case *jt808.AttachmentFileInfo, *jt808.AttachmentFileComplete:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		// These belong on the attachment connection, not this one. Some
+		// firmware sends them here anyway; acknowledging beats refusing,
+		// because a terminal that gets an "unsupported" for a file transfer
+		// tends to retry the whole alarm.
+		return []Action{
+			m.ack(h, jt808.ResultOK),
+			Anomaly{Kind: "attachment-message-on-control-connection", Detail: h.MsgID.String()},
+		}
+
 	case *jt808.QueryParamsResp:
 		if !m.requireActive() {
 			return m.rejectUnauthenticated(h)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/gurpreetsingh/jt-protocol-server/internal/gateway/session"
 	"github.com/gurpreetsingh/jt-protocol-server/pkg/jt808"
+	"github.com/gurpreetsingh/jt-protocol-server/pkg/jtsatl"
 )
 
 // execute performs the actions a machine step produced.
@@ -50,6 +51,9 @@ func (c *Conn) execute(ctx context.Context, acts []session.Action) {
 
 		case session.CompleteCommand:
 			c.doComplete(ctx, a)
+
+		case session.AnnounceAttachment:
+			c.doAnnounce(ctx, a)
 
 		case session.Anomaly:
 			c.srv.metrics.anomaly(a.Kind)
@@ -234,6 +238,46 @@ func (c *Conn) doPublish(ctx context.Context, a session.Publish) {
 	if err := c.srv.publisher.Publish(ctx, ev); err != nil {
 		c.srv.metrics.publishFailed(a.Kind)
 		c.log.Warn("publish failed", "kind", a.Kind, "err", err)
+	}
+}
+
+// maxAnnouncedFiles bounds a manifest.
+//
+// A terminal announcing ten thousand files for one alarm is either broken or
+// hostile, and the attachment server would reserve budget for all of them.
+const maxAnnouncedFiles = 32
+
+func (c *Conn) doAnnounce(ctx context.Context, a session.AnnounceAttachment) {
+	if c.srv.announcer == nil {
+		// No attachment server configured. The manifest was published either
+		// way, so the alarm is recorded; only the files have nowhere to go.
+		c.log.Debug("attachment announced with no attachment server configured")
+		return
+	}
+
+	info, err := jtsatl.DecodeAttachmentInfo(a.Payload, maxAnnouncedFiles)
+	if err != nil {
+		c.srv.metrics.anomaly("undecodable-attachment-manifest")
+		c.log.Warn("undecodable attachment manifest", "err", err)
+		return
+	}
+
+	files := make([]AttachmentFile, 0, len(info.Files))
+	for _, f := range info.Files {
+		files = append(files, AttachmentFile{Name: f.Name, Type: f.Type, Size: f.Size})
+	}
+
+	if err := c.srv.announcer.Announce(ctx, AttachmentManifest{
+		Device:      a.Device,
+		Identifier:  info.Identifier.String(),
+		AlarmNumber: info.AlarmNumber,
+		Files:       files,
+		AnnouncedAt: a.At,
+	}); err != nil {
+		c.srv.metrics.anomaly("attachment-announce-failed")
+		// Warn rather than error: the terminal will retry the upload, and the
+		// alarm itself is already published.
+		c.log.Warn("attachment announce failed", "err", err)
 	}
 }
 

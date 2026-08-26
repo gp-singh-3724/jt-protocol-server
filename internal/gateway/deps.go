@@ -148,6 +148,39 @@ type CommandSink interface {
 	Complete(ctx context.Context, res CommandResult)
 }
 
+// AttachmentAnnouncer registers what a terminal is about to upload for an
+// active-safety alarm.
+//
+// The gateway and the attachment server are separate processes, so this is a
+// store rather than a direct call. The manifest is short-lived state keyed by
+// alarm identifier, which is exactly the shape the session registry already
+// has, and any gateway must be able to announce for any attachment server.
+type AttachmentAnnouncer interface {
+	Announce(ctx context.Context, m AttachmentManifest) error
+}
+
+// AttachmentManifest is what a 0x1210 announced.
+type AttachmentManifest struct {
+	Device jtid.CanonicalID
+	// Identifier is the alarm's identity, in its canonical string form. It is
+	// the key the attachment server looks a manifest up by.
+	Identifier string
+	// AlarmNumber is the platform-side alarm number, when the terminal
+	// supplies one.
+	AlarmNumber string
+	// Files is what the terminal said it would send.
+	Files []AttachmentFile
+	// AnnouncedAt is the server receive time.
+	AnnouncedAt time.Time
+}
+
+// AttachmentFile is one file in a manifest.
+type AttachmentFile struct {
+	Name string
+	Type uint8
+	Size uint32
+}
+
 // WireLogger records raw frames for later promotion into test fixtures.
 //
 // A firmware quirk that was not recorded cannot be reproduced, and a truck in

@@ -83,6 +83,7 @@ type Server struct {
 	publisher   Publisher
 	commands    CommandSink
 	wirelog     WireLogger
+	announcer   AttachmentAnnouncer
 
 	// nowFn is indirected only so tests can pin ingest timestamps. Production
 	// code uses time.Now; there is deliberately no Clock interface, because
@@ -110,9 +111,12 @@ type Options struct {
 	Publisher   Publisher
 	Commands    CommandSink
 	WireLog     WireLogger
-	Logger      *slog.Logger
-	Metrics     *Metrics
-	Now         func() time.Time
+	// Announcer registers attachment manifests. Without one, an
+	// active-safety alarm is still published and its files have nowhere to go.
+	Announcer AttachmentAnnouncer
+	Logger    *slog.Logger
+	Metrics   *Metrics
+	Now       func() time.Time
 }
 
 // NewServer constructs a Server. Provisioner, Registry and Publisher are
@@ -166,6 +170,7 @@ func NewServer(cfg Config, opts Options) (*Server, error) {
 		publisher:   opts.Publisher,
 		commands:    opts.Commands,
 		wirelog:     opts.WireLog,
+		announcer:   opts.Announcer,
 		nowFn:       now,
 		admit:       make(chan struct{}, cfg.MaxConns),
 		conns:       make(map[jtid.CanonicalID]*Conn),

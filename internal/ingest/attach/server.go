@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/gurpreetsingh/jt-protocol-server/internal/gateway"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/blob"
 	"github.com/gurpreetsingh/jt-protocol-server/pkg/jtid"
 	"github.com/gurpreetsingh/jt-protocol-server/pkg/jtsatl"
@@ -74,6 +75,19 @@ func DefaultConfig() Config {
 	}
 }
 
+// ManifestSource supplies manifests announced elsewhere.
+//
+// The gateway that received the announcement and the attachment server that
+// receives the files are different processes, so at fleet scale most manifests
+// were registered by neither this process nor this machine. Without a source,
+// only manifests announced directly into this server are known — which is the
+// single-process case and the tests.
+type ManifestSource interface {
+	// LookupByFile finds the manifest that declared a filename. The attachment
+	// connection carries nothing else to match on.
+	LookupByFile(ctx context.Context, name string) (gateway.AttachmentManifest, error)
+}
+
 // Manifest is what a terminal announced it would upload, registered from a
 // 0x1210 arriving on the JT/T 808 connection before the files themselves.
 type Manifest struct {
@@ -96,10 +110,11 @@ type Stats struct {
 
 // Server receives attachment uploads.
 type Server struct {
-	cfg   Config
-	store blob.Store
-	log   *slog.Logger
-	now   func() time.Time
+	cfg    Config
+	store  blob.Store
+	source ManifestSource
+	log    *slog.Logger
+	now    func() time.Time
 
 	listener net.Listener
 
@@ -138,6 +153,10 @@ type partialFile struct {
 	buf      []byte
 	deadline time.Time
 }
+
+// SetManifestSource attaches a source of manifests announced by other
+// processes. Call it during wiring, before Serve.
+func (s *Server) SetManifestSource(src ManifestSource) { s.source = src }
 
 // New constructs a Server.
 func New(cfg Config, store blob.Store, log *slog.Logger) (*Server, error) {
