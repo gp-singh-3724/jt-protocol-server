@@ -168,6 +168,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/devices/{imei}/commands", s.handleIssueCommand)
 	s.mux.HandleFunc("POST /api/v1/devices/{imei}/tap", s.handleTap)
 	s.mux.HandleFunc("DELETE /api/v1/devices/{imei}/tap", s.handleUntap)
+	s.mux.HandleFunc("GET /api/v1/commands", s.handleCommandCatalogue)
 	s.mux.HandleFunc("POST /api/v1/firmware", s.handleUploadFirmware)
 	s.mux.HandleFunc("GET /api/v1/firmware", s.handleListFirmware)
 	s.mux.HandleFunc("GET /api/v1/alarms", s.handleAlarms)

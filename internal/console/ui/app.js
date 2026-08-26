@@ -423,55 +423,103 @@ function appendFrame(ev) {
 
 // ── Commands ──────────────────────────────────────────────────────────
 
-const COMMANDS = [
-  { id: 'query-params', label: 'Query parameters' },
-  { id: 'query-location', label: 'Query position' },
-  { id: 'snapshot', label: 'Take a snapshot', args: [{ k: 'channel', type: 'number', def: 1 }] },
-  { id: 'text', label: 'Send text to driver', args: [{ k: 'text', type: 'text', def: '' }] },
-  { id: 'tracking', label: 'Temporary tracking', args: [
-    { k: 'interval_sec', type: 'number', def: 10 },
-    { k: 'duration_sec', type: 'number', def: 600 },
-  ] },
-  { id: 'set-heartbeat', label: 'Set heartbeat interval', args: [{ k: 'seconds', type: 'number', def: 30 }] },
-  { id: 'live-view', label: 'Start live view', args: [
-    { k: 'channel', type: 'number', def: 1 },
-    { k: 'relay_address', type: 'text', def: '' },
-  ] },
-  { id: 'stop-live-view', label: 'Stop live view', args: [{ k: 'channel', type: 'number', def: 1 }] },
-  { id: 'reboot', label: 'Reboot device', danger: true },
-  { id: 'set-server', label: 'Change server address', danger: true, args: [{ k: 'address', type: 'text', def: '' }] },
-  { id: 'factory-reset', label: 'Factory reset', danger: true },
-];
+// The catalogue comes from the API rather than being restated here.
+//
+// It was restated here, and it drifted: twelve commands in this file against
+// thirty-two the platform accepted, with nothing able to notice. What the
+// platform will build is the only defensible source for what a form should
+// offer.
+let COMMANDS = [];
 
-$('cmd-type').replaceChildren(...COMMANDS.map((c) => {
-  const o = document.createElement('option');
-  o.value = c.id;
-  o.textContent = c.danger ? `${c.label} — destructive` : c.label;
-  return o;
-}));
+async function loadCommandCatalogue() {
+  let data;
+  try {
+    data = await api.get('/api/v1/commands');
+  } catch (err) {
+    // The command panel is useless without the catalogue, so it says so and
+    // disables itself rather than offering an empty menu that fails on submit.
+    $('cmd-type').replaceChildren(new Option('commands unavailable', ''));
+    $('cmd-send').disabled = true;
+    $('cmd-dry').disabled = true;
+    toast(`Command catalogue unavailable: ${err.message}`, true);
+    return;
+  }
+  COMMANDS = data.commands || [];
 
-$('cmd-type').addEventListener('change', renderCommandArgs);
-renderCommandArgs();
+  // Grouped, because thirty-two commands in one flat list is a scroll rather
+  // than a menu.
+  const groups = new Map();
+  for (const c of COMMANDS) {
+    if (!groups.has(c.group)) groups.set(c.group, []);
+    groups.get(c.group).push(c);
+  }
+
+  $('cmd-type').replaceChildren(...[...groups].map(([name, cmds]) => {
+    const g = document.createElement('optgroup');
+    g.label = name;
+    g.append(...cmds.map((c) => {
+      const o = document.createElement('option');
+      o.value = c.id;
+      o.textContent = c.destructive ? `${c.label} — destructive` : c.label;
+      return o;
+    }));
+    return g;
+  }));
+  renderCommandArgs();
+}
 
 function renderCommandArgs() {
   const cmd = COMMANDS.find((c) => c.id === $('cmd-type').value);
+  if (!cmd) return;
+
   $('cmd-args').replaceChildren(...(cmd.args || []).map((a) => {
     const label = document.createElement('label');
-    label.textContent = a.k.replace(/_/g, ' ');
+    label.textContent = a.name.replace(/_/g, ' ');
+    if (a.help) label.title = a.help;
+
     const input = document.createElement('input');
-    input.type = a.type;
-    input.value = a.def;
-    input.dataset.arg = a.k;
+    // The API's types map onto three inputs. "time" is a datetime-local so a
+    // window can be picked rather than typed as RFC 3339 by hand.
+    input.type = { number: 'number', bool: 'checkbox', time: 'datetime-local' }[a.type] || 'text';
+    if (a.type === 'bool') {
+      input.checked = a.default === true;
+    } else if (a.default !== undefined && a.default !== null) {
+      input.value = a.default;
+    }
+    if (a.required) {
+      input.required = true;
+      input.placeholder = 'required';
+    }
+    input.dataset.arg = a.name;
+    input.dataset.type = a.type;
     label.append(input);
     return label;
   }));
   $('cmd-preview').hidden = true;
 }
 
+$('cmd-type').addEventListener('change', renderCommandArgs);
+loadCommandCatalogue();
+
 function collectArgs() {
   const args = {};
   for (const input of $('cmd-args').querySelectorAll('input')) {
-    args[input.dataset.arg] = input.type === 'number' ? Number(input.value) : input.value;
+    const name = input.dataset.arg;
+    switch (input.dataset.type) {
+      case 'number':
+        args[name] = Number(input.value);
+        break;
+      case 'bool':
+        args[name] = input.checked;
+        break;
+      case 'time':
+        // An empty window means "use the server's default", which is an hour
+        // ending now — sending an empty string instead would be a parse error.
+        if (input.value) args[name] = new Date(input.value).toISOString();
+        break;
+      default:
+        if (input.value !== '') args[name] = input.value;
+    }
   }
   return args;
 }
@@ -493,7 +541,7 @@ $('cmd-send').addEventListener('click', async () => {
   const cmd = COMMANDS.find((c) => c.id === $('cmd-type').value);
   const args = collectArgs();
 
-  if (cmd.danger) {
+  if (cmd.destructive) {
     // Show the exact bytes alongside the warning, so the decision is made
     // against the thing that would be sent rather than a description of it.
     const preview = await api.post(`/api/v1/devices/${state.selected}/commands`, {
@@ -507,7 +555,7 @@ $('cmd-send').addEventListener('click', async () => {
   }
 
   const { status, data } = await api.post(`/api/v1/devices/${state.selected}/commands`, {
-    type: cmd.id, args, confirm: cmd.danger === true,
+    type: cmd.id, args, confirm: cmd.destructive === true,
   });
   if (status === 202 || status === 200) {
     toast(`Sent — ${data.command_id}`);

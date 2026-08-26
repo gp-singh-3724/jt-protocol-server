@@ -36,11 +36,6 @@ type commandRequest struct {
 }
 
 func (s *Server) handleIssueCommand(w http.ResponseWriter, r *http.Request) {
-	if s.opts.Commands == nil {
-		writeError(w, http.StatusServiceUnavailable, "no command dispatcher configured")
-		return
-	}
-
 	var req commandRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -79,6 +74,15 @@ func (s *Server) handleIssueCommand(w http.ResponseWriter, r *http.Request) {
 			"hex":         hexString(frame),
 			"bytes":       len(frame),
 		})
+		return
+	}
+
+	// Everything below this point sends something, and needs somewhere to send
+	// it. The dry run above deliberately does not: previewing bytes is useful
+	// while the platform is half-wired, and it is exactly when an operator is
+	// most likely to want to check what a command would do.
+	if s.opts.Commands == nil {
+		writeError(w, http.StatusServiceUnavailable, "no command dispatcher configured")
 		return
 	}
 
@@ -167,206 +171,20 @@ func (s *Server) buildCommandFor(ctx context.Context, req commandRequest) (jt808
 	return buildCommand(req)
 }
 
-// buildCommand turns a console request into a protocol message.
-//
-// The accepted set is explicit rather than reflective. A generic
-// "send any message with these bytes" endpoint would be easier to write and
-// would hand anyone who reached this surface the ability to reflash a fleet.
+// buildCommand turns a console request into a protocol message, from the
+// catalogue. Anything not in the catalogue does not exist.
 func buildCommand(req commandRequest) (jt808.Body, error) {
-	switch req.Type {
-	case "query-params":
-		return &jt808.QueryParams{}, nil
-
-	case "query-location":
-		return &jt808.LocationQuery{}, nil
-
-	case "reboot":
-		return &jt808.TerminalControl{Command: jt808.ControlReset}, nil
-
-	case "factory-reset":
-		return &jt808.TerminalControl{Command: jt808.ControlFactoryReset}, nil
-
-	case "shutdown":
-		return &jt808.TerminalControl{Command: jt808.ControlShutdown}, nil
-
-	case "text":
-		text, err := stringArg(req.Args, "text")
-		if err != nil {
-			return nil, err
-		}
-		return &jt808.TextMessage{
-			Flags: jt808.TextFlagDisplay | jt808.TextFlagTTS, Type: 1, Text: text,
-		}, nil
-
-	case "snapshot":
-		channel, err := uint8Arg(req.Args, "channel", 1)
-		if err != nil {
-			return nil, err
-		}
-		return &jt808.CameraShot{Channel: channel, Count: 1, Resolution: 3, Quality: 6}, nil
-
-	case "tracking":
-		interval, err := uint16Arg(req.Args, "interval_sec", 10)
-		if err != nil {
-			return nil, err
-		}
-		duration, err := uint32Arg(req.Args, "duration_sec", 600)
-		if err != nil {
-			return nil, err
-		}
-		return &jt808.TrackingControl{IntervalSec: interval, DurationSec: duration}, nil
-
-	case "set-heartbeat":
-		seconds, err := uint32Arg(req.Args, "seconds", 30)
-		if err != nil {
-			return nil, err
-		}
-		return &jt808.SetParams{Params: []jt808.Param{{
-			ID:    jt808.ParamHeartbeatInterval,
-			Value: be32Bytes(seconds),
-		}}}, nil
-
-	case "set-server":
-		addr, err := stringArg(req.Args, "address")
-		if err != nil {
-			return nil, err
-		}
-		// Deliberately classified destructive by command.IsDestructive: a
-		// wrong address strands the device permanently, with only the SMS
-		// fallback to recover it.
-		return &jt808.SetParams{Params: []jt808.Param{{
-			ID: jt808.ParamMainServerAddr, Value: []byte(addr),
-		}}}, nil
-
-	// --- what the device is ---
-
-	case "query-attributes":
-		// The requirement documents' "Request Info": firmware, hardware and
-		// the SIM's ICCID, which is the only place the ICCID is available.
-		return &jt808.QueryAttributes{}, nil
-
-	case "query-driver":
-		return &jt808.QueryDriverIdentity{}, nil
-
-	case "link-check":
-		// Answered by a general response. A TCP socket that has lost its path
-		// stays open and writable for a long time; this is the only way to
-		// find out whether anything is still at the other end.
-		return &jt808.LinkDetection{}, nil
-
-	case "query-av-attributes":
-		return &jt808.QueryAVAttributes{}, nil
-
-	case "query-param":
-		// A named subset rather than everything. A full parameter dump from
-		// 100,000 terminals is a lot of bytes to move to read one interval.
-		ids, err := uint32ListArg(req.Args, "ids")
-		if err != nil {
-			return nil, err
-		}
-		return &jt808.QuerySpecificParams{IDs: ids}, nil
-
-	// --- alarms ---
-
-	case "confirm-alarm":
-		// An SOS press latches until the platform confirms it. Without this
-		// the vehicle stays in alarm and every later position carries the bit.
-		types, err := uint32Arg(req.Args, "types", jt808.ConfirmEmergency)
-		if err != nil {
-			return nil, err
-		}
-		serial, err := uint16Arg(req.Args, "alarm_serial", 0)
-		if err != nil {
-			return nil, err
-		}
-		return &jt808.AlarmConfirm{AckSerial: serial, Types: types}, nil
-
-	// --- stored media ---
-
-	case "media-index":
-		sel, err := buildMediaSelection(req.Args)
-		if err != nil {
-			return nil, err
-		}
-		return sel, nil
-
-	case "media-upload":
-		id, err := uint32Arg(req.Args, "media_id", 0)
-		if err != nil {
-			return nil, err
-		}
-		if id == 0 {
-			return nil, errors.New("media-upload needs a media_id")
-		}
-		return &jt808.SingleMediaUpload{MediaID: id, Delete: deleteFlag(req.Args)}, nil
-
-	case "media-upload-range":
-		sel, err := buildMediaSelection(req.Args)
-		if err != nil {
-			return nil, err
-		}
-		return &jt808.StoredMediaUpload{Selection: *sel, Delete: deleteFlag(req.Args)}, nil
-
-	case "record-audio":
-		duration, err := uint16Arg(req.Args, "duration_sec", 60)
-		if err != nil {
-			return nil, err
-		}
-		return &jt808.RecordStart{
-			Command: jt808.RecordBegin, DurationSec: duration,
-			Disposition: jt808.RecordSaveToCard, SampleRate: jt808.SampleRate8k,
-		}, nil
-
-	case "stop-record-audio":
-		return &jt808.RecordStart{Command: jt808.RecordStop}, nil
-
-	// --- geofencing ---
-
-	case "set-geofence":
-		return buildCircularGeofence(req.Args)
-
-	case "delete-geofence":
-		ids, err := uint32ListArg(req.Args, "ids")
-		if err != nil {
-			return nil, err
-		}
-		// An empty list deletes every circular area, which IsDestructive
-		// recognises and the confirmation gate then requires.
-		return &jt808.DeleteCircularArea{IDs: ids}, nil
-
-	case "query-geofences":
-		return &jt808.QueryAreaOrRoute{Shape: jt808.ShapeCircular}, nil
-
-	// --- recordings and playback ---
-
-	case "list-recordings":
-		return buildResourceQuery(req.Args)
-
-	case "playback":
-		return buildPlayback(req.Args)
-
-	case "stop-playback":
-		channel, err := uint8Arg(req.Args, "channel", 1)
-		if err != nil {
-			return nil, err
-		}
-		return &jt808.PlaybackControl{Channel: channel, Control: jt808.PlaybackStop}, nil
-
-	case "live-view":
-		return buildLiveView(req.Args)
-
-	case "stop-live-view":
-		channel, err := uint8Arg(req.Args, "channel", 1)
-		if err != nil {
-			return nil, err
-		}
-		return &jt808.AVLiveControl{
-			Channel: channel, Control: jt808.LiveClose, CloseWhat: jt808.CloseAudioVideo,
-		}, nil
-
-	default:
+	spec, ok := commandByID[req.Type]
+	if !ok {
 		return nil, fmt.Errorf("unknown command type %q", req.Type)
 	}
+	if spec.build == nil {
+		// A command that needs storage is built by the server, not here. This
+		// is reached only if the catalogue and buildCommandFor disagree, which
+		// TestEveryCatalogueEntryBuilds would have caught.
+		return nil, fmt.Errorf("%s cannot be built without storage", req.Type)
+	}
+	return spec.build(req.Args)
 }
 
 // uint32ListArg reads a JSON array of numbers.
@@ -642,15 +460,38 @@ func stringArg(args map[string]any, name string) (string, error) {
 }
 
 func numberArg(args map[string]any, name string, fallback float64) (float64, error) {
-	raw, present := args[name]
-	if !present {
+	raw, ok := args[name]
+	if !ok || raw == nil {
 		return fallback, nil
 	}
-	v, ok := raw.(float64) // every JSON number decodes as float64
-	if !ok {
+	// A JSON body decodes numbers as float64; a Go caller — the catalogue's own
+	// defaults, a test — passes an int. Accepting both means the catalogue can
+	// declare a default in the obvious way and have it work through either
+	// path, rather than only through the one that was tried first.
+	switch v := raw.(type) {
+	case float64:
+		return v, nil
+	case float32:
+		return float64(v), nil
+	case int:
+		return float64(v), nil
+	case int64:
+		return float64(v), nil
+	case uint8:
+		return float64(v), nil
+	case uint16:
+		return float64(v), nil
+	case uint32:
+		return float64(v), nil
+	case json.Number:
+		f, err := v.Float64()
+		if err != nil {
+			return 0, fmt.Errorf("argument %q must be a number", name)
+		}
+		return f, nil
+	default:
 		return 0, fmt.Errorf("argument %q must be a number", name)
 	}
-	return v, nil
 }
 
 func uint8Arg(args map[string]any, name string, fallback uint8) (uint8, error) {
