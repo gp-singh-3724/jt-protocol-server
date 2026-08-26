@@ -36,6 +36,7 @@ const state = {
   filter: '',
   map: null,
   maplibre: null,
+  driver: null,
   markers: new Map(),
   tapping: false,
   pc: null,
@@ -336,10 +337,25 @@ async function selectDevice(imei) {
       return s;
     }));
 
+    await loadDriver();
     renderOverview(d, live);
     $('video-start').disabled = !d.media_ready;
   } catch (err) {
     $('device-subtitle').textContent = err.message;
+  }
+}
+
+// loadDriver fetches who was most recently at the wheel.
+//
+// Failure is not surfaced: a fleet without driver cards has no driver history
+// and that is not an error, it is the ordinary case for the front-only variant.
+async function loadDriver() {
+  state.driver = null;
+  try {
+    const data = await api.get(`/api/v1/devices/${state.selected}/drivers?limit=1`);
+    if (data.drivers && data.drivers.length > 0) state.driver = data.drivers[0];
+  } catch {
+    // Nothing to show, which is different from something being wrong.
   }
 }
 
@@ -353,6 +369,13 @@ function renderOverview(d, live) {
     ['Wire identifier', d.wire_id, true],
     ['1078 identifier', d.sim_1078 || 'not recorded', true],
     ['SIM number', d.msisdn || '—', true],
+    // Everything below is what the device says about itself, and stays empty
+    // until something asks it. "Request device info" is the command that fills
+    // these in, and saying so beats showing three dashes with no explanation.
+    ['Firmware', d.firmware || 'ask the device', true],
+    ['Hardware', d.hardware || 'ask the device', true],
+    ['SIM ICCID', d.iccid || 'ask the device', true],
+    ['Driver', state.driver ? `${state.driver.name} (${state.driver.state})` : '—'],
   ];
   $('overview-cards').replaceChildren(...cards.map(([k, v, mono]) => {
     const el = document.createElement('div');
