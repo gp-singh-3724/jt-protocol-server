@@ -6,7 +6,8 @@ Start here. This index is organised by **task**, not by topic — find what you 
 
 | I am… | Read, in order |
 |---|---|
-| **New to the project** | [`00-orientation/device-catalog.md`](00-orientation/device-catalog.md) → [`01-architecture/system-overview.md`](01-architecture/system-overview.md) → [`01-architecture/invariants.md`](01-architecture/invariants.md) |
+| **New to the project** | [`00-orientation/roadmap.md`](00-orientation/roadmap.md) → [`01-architecture/invariants.md`](01-architecture/invariants.md) → [`02-protocol/jt808/GENERATED-message-index.md`](02-protocol/jt808/GENERATED-message-index.md) |
+| **Wondering what is actually built** | [`00-orientation/roadmap.md`](00-orientation/roadmap.md) |
 | **Adding a JT808 message** | [`../pkg/jt808/CLAUDE.md`](../pkg/jt808/CLAUDE.md) → [`02-protocol/jt808/`](02-protocol/jt808/) → [`05-development/testing-strategy.md`](05-development/testing-strategy.md) |
 | **Debugging a misbehaving device** | [`02-protocol/vendor-quirks.md`](02-protocol/vendor-quirks.md) → [`02-protocol/translation-notes.md`](02-protocol/translation-notes.md) → [`02-protocol/captured-frames/`](02-protocol/captured-frames/) |
 | **Working on the gateway** | [`01-architecture/components/tcp-gateway.md`](01-architecture/components/tcp-gateway.md) → [`01-architecture/invariants.md`](01-architecture/invariants.md) → [`../internal/gateway/CLAUDE.md`](../internal/gateway/CLAUDE.md) |
