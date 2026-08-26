@@ -124,18 +124,18 @@ func (m *Metrics) panicked() {
 
 // Snapshot is a point-in-time copy of the counters.
 type Snapshot struct {
-	ConnsAccepted     uint64
-	ConnsClosed       map[string]uint64
-	AdmissionRefusals uint64
-	SessionsOpened    uint64
-	SessionsClosed    uint64
-	FramesByID        map[jt808.MsgID]uint64
-	DecodeErrors      map[string]uint64
-	Anomalies         map[string]uint64
-	EncodeErrors      uint64
-	WriteDrops        uint64
-	PublishFailures   map[string]uint64
-	Panics            uint64
+	ConnsAccepted     uint64                 `json:"conns_accepted"`
+	ConnsClosed       map[string]uint64      `json:"conns_closed"`
+	AdmissionRefusals uint64                 `json:"admission_refusals"`
+	SessionsOpened    uint64                 `json:"sessions_opened"`
+	SessionsClosed    uint64                 `json:"sessions_closed"`
+	FramesByID        map[jt808.MsgID]uint64 `json:"frames_by_msg_id"`
+	DecodeErrors      map[string]uint64      `json:"decode_errors"`
+	Anomalies         map[string]uint64      `json:"anomalies"`
+	EncodeErrors      uint64                 `json:"encode_errors"`
+	WriteDrops        uint64                 `json:"write_drops"`
+	PublishFailures   map[string]uint64      `json:"publish_failures"`
+	Panics            uint64                 `json:"panics"`
 }
 
 // Frames returns the total frames decoded across all identifiers.

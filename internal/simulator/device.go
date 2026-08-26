@@ -88,6 +88,18 @@ type Stats struct {
 	AlarmsSent     atomic.Uint64
 	FramesReceived atomic.Uint64
 	Errors         atomic.Uint64
+	// AcksUnmatched counts acknowledgements whose send time had already been
+	// overwritten. A large number means the platform is answering so far
+	// behind that the round trip is no longer measurable, which is itself the
+	// finding.
+	AcksUnmatched atomic.Uint64
+
+	// AckLatency is the round trip from a report leaving a terminal to the
+	// platform's general response arriving. ConnectLatency covers dial through
+	// registration and authentication, which is what a mass reconnection after
+	// a deploy actually costs.
+	AckLatency     Histogram
+	ConnectLatency Histogram
 }
 
 // Device is one simulated terminal.
@@ -101,6 +113,24 @@ type Device struct {
 	serial   uint16
 	authCode string
 	routeIdx int
+	// pending holds the send time of recent messages, indexed by the low bits
+	// of their serial, so that an acknowledgement can be timed.
+	//
+	// A fixed ring rather than a map: serials are sequential and a terminal
+	// has at most a handful outstanding, so overwriting a slot means the
+	// message 256 serials ago was never acknowledged and its timing is worth
+	// nothing anyway. Nothing to evict, nothing to bound, nothing to leak.
+	pending [pendingSlots]pendingSend
+}
+
+const pendingSlots = 256
+
+type pendingSend struct {
+	serial uint16
+	at     time.Time
+	// valid distinguishes an empty slot from serial zero, which is the first
+	// message every device sends.
+	valid bool
 }
 
 // NewDevice constructs a device. Defaults fill anything left unset.
@@ -139,6 +169,11 @@ func SeedFor(scenario int64, index int) int64 {
 
 // Run connects to addr and drives the device until ctx is cancelled.
 func (d *Device) Run(ctx context.Context, addr string) error {
+	// Timed from the dial rather than from the handshake, because what matters
+	// operationally is how long a terminal takes to become useful after a
+	// deploy or a network blip, and the queue in front of accept() is part of
+	// that whether or not the gateway can see it.
+	dialedAt := time.Now()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		d.stats.Errors.Add(1)
@@ -159,6 +194,7 @@ func (d *Device) Run(ctx context.Context, addr string) error {
 	if err := d.handshake(ctx); err != nil {
 		return err
 	}
+	d.stats.ConnectLatency.Record(time.Since(dialedAt))
 
 	heartbeat := time.NewTicker(d.cfg.HeartbeatInterval)
 	defer heartbeat.Stop()
@@ -317,7 +353,22 @@ func (d *Device) handle(msg jt808.Message) {
 			d.mu.Unlock()
 		}
 	case *jt808.PlatformGeneralResp:
-		// Nothing to do: the platform is acknowledging us.
+		// The platform is acknowledging us, which is the one round trip a
+		// terminal makes on every report and therefore the honest measure of
+		// how loaded the gateway is.
+		d.mu.Lock()
+		slot := d.pending[body.AckSerial%pendingSlots]
+		if slot.valid && slot.serial == body.AckSerial {
+			d.pending[body.AckSerial%pendingSlots].valid = false
+		} else {
+			slot.valid = false
+		}
+		d.mu.Unlock()
+		if slot.valid {
+			d.stats.AckLatency.Record(time.Since(slot.at))
+		} else {
+			d.stats.AcksUnmatched.Add(1)
+		}
 	default:
 		// Every other platform message is acknowledged, which is what a
 		// conforming terminal does and what makes command correlation testable.
@@ -332,10 +383,13 @@ func (d *Device) handle(msg jt808.Message) {
 }
 
 func (d *Device) send(body jt808.Body) error {
+	now := time.Now()
+
 	d.mu.Lock()
 	serial := d.serial
 	d.serial++
 	conn := d.conn
+	d.pending[serial%pendingSlots] = pendingSend{serial: serial, at: now, valid: true}
 	d.mu.Unlock()
 
 	if conn == nil {

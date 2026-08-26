@@ -153,6 +153,13 @@ type Summary struct {
 	AlarmsSent     uint64 `json:"alarms_sent"`
 	FramesReceived uint64 `json:"frames_received"`
 	Errors         uint64 `json:"errors"`
+	AcksUnmatched  uint64 `json:"acks_unmatched"`
+
+	// AckLatency is the platform round trip and ConnectLatency is dial through
+	// authentication. Durations are nanoseconds, so the report is arithmetic
+	// rather than a string something else has to parse.
+	AckLatency     Snapshot `json:"ack_latency"`
+	ConnectLatency Snapshot `json:"connect_latency"`
 }
 
 // Summary snapshots the counters.
@@ -167,6 +174,9 @@ func (f *Fleet) Summary() Summary {
 		AlarmsSent:     f.stats.AlarmsSent.Load(),
 		FramesReceived: f.stats.FramesReceived.Load(),
 		Errors:         f.stats.Errors.Load(),
+		AcksUnmatched:  f.stats.AcksUnmatched.Load(),
+		AckLatency:     f.stats.AckLatency.Snapshot(),
+		ConnectLatency: f.stats.ConnectLatency.Snapshot(),
 	}
 }
 

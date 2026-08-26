@@ -27,6 +27,8 @@ func runMedia(args []string) error {
 	stun := fs.String("stun", "stun:stun.l.google.com:19302", "STUN server; empty for same-network viewers only")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
 	logFormat := fs.String("log-format", "json", "json or text")
+	adminAddr := fs.String("admin-addr", ":9090", "health and statistics address; empty disables it")
+	pprofOn := fs.Bool("pprof", false, "expose profiling endpoints on the admin address")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -70,6 +72,16 @@ func runMedia(args []string) error {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- relay.Serve(ctx) }()
 
+	admin := app.NewAdmin(app.AdminConfig{Addr: *adminAddr, Pprof: *pprofOn}, log)
+	admin.Stat("media", func() any {
+		return map[string]any{
+			"sessions_live": relay.Live(),
+			"refused":       relay.Refused(),
+			"rejected":      relay.Rejected(),
+		}
+	})
+	stopAdvertising, closeAdmin := admin.Serve(ctx)
+
 	shutdown := []app.Step{{Name: "close-media-relay", Do: relay.Close}}
 
 	// Browser delivery is optional. Without it the relay still ingests and
@@ -108,5 +120,7 @@ func runMedia(args []string) error {
 		log.Info("shutdown signal received")
 	}
 
+	shutdown = append([]app.Step{stopAdvertising}, shutdown...)
+	shutdown = append(shutdown, closeAdmin)
 	return app.Shutdown(ctx, log, cfg.IdleTimeout, shutdown...)
 }

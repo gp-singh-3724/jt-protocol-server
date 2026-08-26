@@ -21,6 +21,8 @@ func runConsole(args []string) error {
 	mediaBase := fs.String("media", "http://127.0.0.1:8090", "WebRTC signalling base URL; empty disables video")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
 	logFormat := fs.String("log-format", "text", "json or text")
+	adminAddr := fs.String("admin-addr", ":9090", "health and statistics address; empty disables it")
+	pprofOn := fs.Bool("pprof", false, "expose profiling endpoints on the admin address")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -40,6 +42,9 @@ func runConsole(args []string) error {
 	ctx, stop := app.SignalContext(context.Background())
 	defer stop()
 
+	admin := app.NewAdmin(app.AdminConfig{Addr: *adminAddr, Pprof: *pprofOn}, log)
+	stopAdvertising, closeAdmin := admin.Serve(ctx)
+
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe(ctx) }()
 
@@ -53,6 +58,8 @@ func runConsole(args []string) error {
 	}
 
 	return app.Shutdown(ctx, log, 10*time.Second,
+		stopAdvertising,
 		app.Step{Name: "drain-console", Do: srv.Shutdown},
+		closeAdmin,
 	)
 }

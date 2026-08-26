@@ -38,10 +38,12 @@ func TestSuperviseStopsEverythingWhenAComponentFails(t *testing.T) {
 			name: "long-lived",
 			// Records that it was signalled, which is what proves the
 			// supervisor stopped it rather than the test simply outliving it.
-			args:     script(`trap 'echo stopped > ` + witness + `; exit 0' TERM; echo up; while :; do sleep 0.05; done`),
-			readyLog: "up",
+			args: script(`trap 'echo stopped > ` + witness + `; exit 0' TERM; while :; do sleep 0.05; done`),
 		},
-		{name: "fails", args: script(`exit 3`)},
+		// The delay is for the trap above, not for the supervisor: a shell
+		// signalled before it reaches its trap statement dies without running
+		// it, and that would fail this test for the wrong reason.
+		{name: "fails", args: script(`sleep 0.3; exit 3`)},
 	}
 
 	err := supervise(sh, svcs, time.Second, 10*time.Second)
@@ -144,9 +146,8 @@ func TestSuperviseKeepsRunningWhenATransientComponentFinishes(t *testing.T) {
 
 	svcs := []*service{
 		{
-			name:     "platform",
-			args:     script(`echo up; sleep 0.6; echo late > ` + witness + `; exit 5`),
-			readyLog: "up",
+			name: "platform",
+			args: script(`sleep 0.6; echo late > ` + witness + `; exit 5`),
 		},
 		// Stands in for the simulator: finishing is its success, and it must
 		// not take the platform down with it.

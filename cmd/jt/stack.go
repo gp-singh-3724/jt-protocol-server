@@ -82,40 +82,49 @@ func runStack(args []string) error {
 	svcs := []*service{
 		{
 			name: "worker",
-			args: concat([]string{"worker", "-snapshot-root", "var/snapshots"},
+			args: concat([]string{
+				"worker", "-snapshot-root", "var/snapshots",
+				"-admin-addr", "127.0.0.1:9101",
+			},
 				opt("-brokers", *brokers), opt("-clickhouse", *clickhouse),
 				opt("-postgres", *postgres), common),
-			// The worker has no listener, so readiness is the line it logs once
-			// the schemas are applied and it has joined the consumer group.
-			readyLog: "worker running",
+			// The worker serves no traffic, so its admin listener is the only
+			// thing that can say it is up — which is exactly what that surface
+			// is for.
+			readyTCP: "127.0.0.1:9101",
 		},
 		{
 			name: "gateway",
 			args: concat([]string{
 				"gateway", "-addr", "127.0.0.1:7611",
+				"-admin-addr", "127.0.0.1:9102",
 				"-wire-log", "var/wire.jsonl", "-wire-sample", "1.0",
 			}, opt("-brokers", *brokers), opt("-redis", *redisAddr), common),
-			readyTCP: "127.0.0.1:7611",
+			readyTCP: "127.0.0.1:9102",
 		},
 		{
-			name:     "media",
-			args:     concat([]string{"media", "-addr", "127.0.0.1:7800", "-whep-addr", "127.0.0.1:8090"}, common),
-			readyTCP: "127.0.0.1:8090",
+			name: "media",
+			args: concat([]string{
+				"media", "-addr", "127.0.0.1:7800", "-whep-addr", "127.0.0.1:8090",
+				"-admin-addr", "127.0.0.1:9103",
+			}, common),
+			readyTCP: "127.0.0.1:9103",
 		},
 		{
 			name: "api",
-			args: concat([]string{"api", "-addr", "127.0.0.1:8080"},
+			args: concat([]string{"api", "-addr", "127.0.0.1:8080", "-admin-addr", "127.0.0.1:9104"},
 				opt("-postgres", *postgres), opt("-clickhouse", *clickhouse),
 				opt("-redis", *redisAddr), common),
-			readyTCP: "127.0.0.1:8080",
+			readyTCP: "127.0.0.1:9104",
 		},
 		{
 			name: "console",
 			args: concat([]string{
 				"console", "-addr", "127.0.0.1:8081",
+				"-admin-addr", "127.0.0.1:9105",
 				"-api", "http://127.0.0.1:8080", "-media", "http://127.0.0.1:8090",
 			}, common),
-			readyTCP: "127.0.0.1:8081",
+			readyTCP: "127.0.0.1:9105",
 		},
 	}
 
@@ -182,10 +191,11 @@ type service struct {
 	name string
 	args []string
 	// readyTCP is an address that accepting a connection proves is ready.
+	// It is the component's admin listener rather than the port it serves
+	// traffic on: probing the gateway's device port would record a connection
+	// that no device made, and a counter that includes the health check is a
+	// counter you cannot reason from.
 	readyTCP string
-	// readyLog is a substring of a log line that means the same for a
-	// component with no listener.
-	readyLog string
 	// transient marks a component expected to finish on its own, so its exit
 	// does not bring the stack down.
 	transient bool
@@ -307,13 +317,13 @@ func supervise(self string, svcs []*service, grace, readyTimeout time.Duration) 
 // waitReady blocks until a component is accepting connections or has logged the
 // line that stands in for it.
 func waitReady(ctx context.Context, s *service, timeout time.Duration) error {
-	if s.readyTCP == "" && s.readyLog == "" {
+	if s.readyTCP == "" {
 		s.markReady()
 		return nil
 	}
 	deadline := time.Now().Add(timeout)
 
-	for s.readyTCP != "" {
+	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -334,18 +344,6 @@ func waitReady(ctx context.Context, s *service, timeout time.Duration) error {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-
-	select {
-	case <-s.ready:
-		if st, done := s.exited(); done {
-			return fmt.Errorf("stack: %s exited during startup: %s", s.name, st)
-		}
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(time.Until(deadline)):
-		return fmt.Errorf("stack: %s never logged %q", s.name, s.readyLog)
-	}
 }
 
 // prefix labels a component's output with its name, so one terminal carrying
@@ -355,9 +353,6 @@ func prefix(s *service, r io.Reader, width int) {
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
 		line := sc.Text()
-		if s.readyLog != "" && strings.Contains(line, s.readyLog) {
-			s.markReady()
-		}
 		fmt.Printf("%-*s | %s\n", width, s.name, line)
 	}
 }
@@ -413,6 +408,8 @@ stack: %s
   gateway      127.0.0.1:7611   (JT/T 808 over TCP)
   media        127.0.0.1:7800   (JT/T 1078 ingest)
   wire log     var/wire.jsonl
+  admin        127.0.0.1:9101-9105  (worker, gateway, media, api, console)
+               /healthz  /readyz  /stats
 
 Ctrl-C stops everything.
 

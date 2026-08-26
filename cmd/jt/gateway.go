@@ -40,6 +40,8 @@ func runGateway(args []string) error {
 	wireSample := fs.Float64("wire-sample", 0.01, "fraction of devices whose frames are recorded")
 	wirePath := fs.String("wire-log", "", "path for the wire log; empty disables recording")
 	maxConns := fs.Int("max-conns", 12500, "connection ceiling for this instance")
+	adminAddr := fs.String("admin-addr", ":9090", "health and statistics address; empty disables it")
+	pprofOn := fs.Bool("pprof", false, "expose profiling endpoints on the admin address")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -151,6 +153,25 @@ func runGateway(args []string) error {
 		log.Info("command routing connected", "gateway", srv.ID())
 	}
 
+	admin := app.NewAdmin(app.AdminConfig{Addr: *adminAddr, Pprof: *pprofOn}, log)
+	// Liveness is unconditional; readiness is what the dependencies decide.
+	// A gateway holding twelve thousand sessions with an unreachable Redis is
+	// degraded and must be taken out of rotation, not restarted.
+	if pinger, ok := registry.(interface{ Ping(context.Context) error }); ok {
+		admin.Ready("redis", pinger.Ping)
+	}
+	if pinger, ok := sink.(interface{ Ping(context.Context) error }); ok {
+		admin.Ready("kafka", pinger.Ping)
+	}
+	admin.Stat("gateway", func() any {
+		s := srv.Snapshot()
+		return map[string]any{
+			"id": srv.ID(), "sessions_live": srv.Live(), "counters": s,
+		}
+	})
+	admin.Stat("publisher", func() any { return publisher.Stats() })
+	stopAdvertising, closeAdmin := admin.Serve(ctx)
+
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ctx) }()
 
@@ -168,7 +189,10 @@ func runGateway(args []string) error {
 	// publisher: flushing first would lose everything the draining sessions
 	// produced on their way out. The backends close last, because every step
 	// above still needs them.
-	steps := append([]app.Step{}, stopIntake...)
+	// Readiness fails first, so that whatever routes to this instance stops
+	// before its sockets start closing under it.
+	steps := []app.Step{stopAdvertising}
+	steps = append(steps, stopIntake...)
 	steps = append(steps,
 		app.Step{Name: "drain-sessions", Do: srv.Drain},
 		app.Step{Name: "flush-publisher", Do: func(context.Context) error {
@@ -185,6 +209,9 @@ func runGateway(args []string) error {
 		}},
 	)
 	steps = append(steps, closeBackends...)
+	// The admin listener closes last, so /readyz keeps answering "draining"
+	// for the whole of the shutdown rather than going silent at the start of it.
+	steps = append(steps, closeAdmin)
 
 	return app.Shutdown(ctx, log, cfg.ShutdownTimeout, steps...)
 }

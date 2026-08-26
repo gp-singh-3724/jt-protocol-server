@@ -37,6 +37,8 @@ func runWorker(args []string) error {
 	migrate := fs.Bool("migrate", true, "apply schemas at startup")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
 	logFormat := fs.String("log-format", "json", "json or text")
+	adminAddr := fs.String("admin-addr", ":9090", "health and statistics address; empty disables it")
+	pprofOn := fs.Bool("pprof", false, "expose profiling endpoints on the admin address")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -115,6 +117,11 @@ func runWorker(args []string) error {
 
 	log.Info("worker consuming", "brokers", *brokers, "group", *group)
 
+	admin := app.NewAdmin(app.AdminConfig{Addr: *adminAddr, Pprof: *pprofOn}, log)
+	admin.Ready("clickhouse", telemetry.Ping)
+	admin.Stat("worker", func() any { return w.Stats() })
+	stopAdvertising, closeAdmin := admin.Serve(ctx)
+
 	runErr := make(chan error, 1)
 	go func() { runErr <- consumer.Run(ctx) }()
 
@@ -131,9 +138,11 @@ func runWorker(args []string) error {
 		case <-ctx.Done():
 			log.Info("shutdown signal received")
 			err := app.Shutdown(ctx, log, 30*time.Second,
+				stopAdvertising,
 				app.Step{Name: "drain-consumer", Do: func(context.Context) error {
 					return consumer.Close()
 				}},
+				closeAdmin,
 			)
 			reportWorkerStats(w, log)
 			return err

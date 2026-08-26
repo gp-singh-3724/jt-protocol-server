@@ -32,6 +32,8 @@ func runAPI(args []string) error {
 	commandTimeout := fs.Duration("command-timeout", 30*time.Second, "how long to wait for a terminal to acknowledge")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
 	logFormat := fs.String("log-format", "json", "json or text")
+	adminAddr := fs.String("admin-addr", ":9090", "health and statistics address; empty disables it")
+	pprofOn := fs.Bool("pprof", false, "expose profiling endpoints on the admin address")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -109,6 +111,21 @@ func runAPI(args []string) error {
 
 	srv := httpapi.New(httpapi.Config{Addr: *addr}, opts)
 
+	admin := app.NewAdmin(app.AdminConfig{Addr: *adminAddr, Pprof: *pprofOn}, log)
+	// The API is only useful with its stores, so unlike the gateway its
+	// readiness genuinely does depend on them.
+	if opts.Fleet != nil {
+		if pinger, ok := opts.Fleet.(interface{ Ping(context.Context) error }); ok {
+			admin.Ready("postgres", pinger.Ping)
+		}
+	}
+	if opts.Telemetry != nil {
+		if pinger, ok := opts.Telemetry.(interface{ Ping(context.Context) error }); ok {
+			admin.Ready("clickhouse", pinger.Ping)
+		}
+	}
+	stopAdvertising, closeAdmin := admin.Serve(ctx)
+
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe(ctx) }()
 
@@ -121,8 +138,10 @@ func runAPI(args []string) error {
 		log.Info("shutdown signal received")
 	}
 
-	steps := append([]app.Step{{
-		Name: "drain-http", Do: srv.Shutdown,
-	}}, shutdownSteps...)
+	steps := append([]app.Step{
+		stopAdvertising,
+		{Name: "drain-http", Do: srv.Shutdown},
+	}, shutdownSteps...)
+	steps = append(steps, closeAdmin)
 	return app.Shutdown(ctx, log, 20*time.Second, steps...)
 }
