@@ -150,6 +150,14 @@ func specimens() map[jt808.MsgID]jt808.Body {
 		jt808.MsgFileUploadComplete: &jt808.FileUploadComplete{
 			AckSerial: 33, Result: jt808.UploadSucceeded,
 		},
+
+		jt808.MsgAttachmentUploadCommand: &jt808.AttachmentUploadCommand{
+			ServerAddr: "attach.example.in", TCPPort: 7900,
+			AlarmNumber: "ALM-0001",
+		},
+		jt808.MsgAttachmentInfo:         &jt808.AttachmentInfo{Payload: []byte{0x01, 0x02, 0x03}},
+		jt808.MsgAttachmentFileInfo:     &jt808.AttachmentFileInfo{Payload: []byte{0x04, 0x05}},
+		jt808.MsgAttachmentFileComplete: &jt808.AttachmentFileComplete{Payload: []byte{0x06}},
 	}
 }
 

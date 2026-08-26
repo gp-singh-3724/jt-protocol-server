@@ -64,6 +64,14 @@ func newBodyRegistry() map[MsgID]func() Body {
 		MsgAVResourceList:     func() Body { return &AVResourceList{} },
 		MsgFileUploadRequest:  func() Body { return &FileUploadRequest{} },
 		MsgFileUploadComplete: func() Body { return &FileUploadComplete{} },
+
+		// T/JSATL12 active safety. The bodies below carry opaque payloads
+		// decoded by pkg/jtsatl, so this package does not depend on an
+		// extension whose framing is still unconfirmed against hardware.
+		MsgAttachmentUploadCommand: func() Body { return &AttachmentUploadCommand{} },
+		MsgAttachmentInfo:          func() Body { return &AttachmentInfo{} },
+		MsgAttachmentFileInfo:      func() Body { return &AttachmentFileInfo{} },
+		MsgAttachmentFileComplete:  func() Body { return &AttachmentFileComplete{} },
 	}
 }
 

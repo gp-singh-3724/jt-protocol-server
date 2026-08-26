@@ -12,21 +12,21 @@ import (
 // version is set at build time via -ldflags -X main.version=<sha>.
 var version = "dev"
 
-// components names every subcommand and the phase it arrives in. Unimplemented
-// entries are listed rather than hidden so that `jt` documents the shape of the
-// system as it is being built.
+// components names every subcommand. Entries that do not exist yet are listed
+// rather than hidden, so that `jt` documents the shape of the whole system and
+// is honest about which parts of it are real.
 var components = []struct {
-	name, phase, summary string
+	name, note, summary string
 }{
 	{"gateway", "", "terminate JT/T 808 connections, decode, publish events"},
-	{"worker", "2", "consume events into ClickHouse and Postgres"},
-	{"api", "3", "REST and WebSocket surface for the console"},
-	{"console", "3", "operator UI: fleet map, device detail, wire tap"},
 	{"sim", "", "drive synthetic devices against a gateway"},
 	{"media", "", "JT/T 1078 ingest and frame relay"},
 	{"ftp-ingest", "", "receive 0x9206 file uploads into object storage"},
-	{"attach-ingest", "6", "receive active-safety alarm attachments"},
-	{"smsgw", "3", "dispatch SMS commands via the carrier API"},
+	{"attach-ingest", "", "receive active-safety alarm attachments"},
+	{"worker", "not built", "consume events into ClickHouse and Postgres"},
+	{"api", "not built", "REST and WebSocket surface for the console"},
+	{"console", "not built", "operator UI: fleet map, device detail, wire tap"},
+	{"smsgw", "library only", "dispatch SMS commands via the carrier API"},
 }
 
 func main() {
@@ -48,10 +48,12 @@ func main() {
 		fail(runMedia(os.Args[2:]))
 	case "ftp-ingest":
 		fail(runFTPIngest(os.Args[2:]))
+	case "attach-ingest":
+		fail(runAttachIngest(os.Args[2:]))
 	default:
 		for _, c := range components {
 			if c.name == cmd {
-				fmt.Fprintf(os.Stderr, "jt %s: not implemented yet — arrives in phase %s.\n", c.name, c.phase)
+				fmt.Fprintf(os.Stderr, "jt %s: %s — see docs/README.md for what remains.\n", c.name, c.note)
 				os.Exit(1)
 			}
 		}
@@ -67,8 +69,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "\ncomponents:")
 	for _, c := range components {
 		status := "available"
-		if c.phase != "" {
-			status = "phase " + c.phase
+		if c.note != "" {
+			status = c.note
 		}
 		fmt.Fprintf(os.Stderr, "  %-14s %-58s (%s)\n", c.name, c.summary, status)
 	}

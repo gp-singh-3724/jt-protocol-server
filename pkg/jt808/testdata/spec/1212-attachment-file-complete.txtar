@@ -1,0 +1,29 @@
+JT/T 808-2019 AttachmentFileComplete, generated specimen.
+
+Origin: encoded by this package from a representative body, so it pins
+behaviour rather than validating it independently. Replace with a real
+device capture under testdata/capture/ as soon as hardware is available.
+
+-- frame.hex --
+7e 12 12 40 01 01 00 00 08 61 23 45 67 89 01 23
+00 01 06 84 7e
+
+-- want.json --
+{
+  "body": {
+    "Payload": "Bg=="
+  },
+  "header": {
+    "MsgID": 4626,
+    "Version": 2,
+    "DeviceID": "861234567890123",
+    "Serial": 1,
+    "Encryption": 0,
+    "BodyLen": 1,
+    "Subpackage": false,
+    "Total": 0,
+    "Index": 0,
+    "VersionCorrected": false
+  }
+}
+

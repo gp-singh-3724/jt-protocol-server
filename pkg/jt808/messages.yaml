@@ -259,23 +259,23 @@ messages:
     name: AttachmentUploadCommand
     dir: down
     family: jsatl
-    status: planned
+    status: implemented
     note: Directs the terminal to a separate attachment-upload server.
 
   - id: 0x1210
     name: AttachmentInfo
     dir: up
     family: jsatl
-    status: planned
+    status: implemented
 
   - id: 0x1211
     name: AttachmentFileInfo
     dir: up
     family: jsatl
-    status: planned
+    status: implemented
 
   - id: 0x1212
     name: AttachmentFileComplete
     dir: up
     family: jsatl
-    status: planned
+    status: implemented

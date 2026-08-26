@@ -51,8 +51,8 @@
 
 | ID | Name | Dir | Sub-pkg | Status | Notes |
 |---|---|---|---|---|---|
-| `0x1210` | AttachmentInfo | up |  | planned |  |
-| `0x1211` | AttachmentFileInfo | up |  | planned |  |
-| `0x1212` | AttachmentFileComplete | up |  | planned |  |
-| `0x9208` | AttachmentUploadCommand | down |  | planned | Directs the terminal to a separate attachment-upload server. |
+| `0x1210` | AttachmentInfo | up |  | implemented |  |
+| `0x1211` | AttachmentFileInfo | up |  | implemented |  |
+| `0x1212` | AttachmentFileComplete | up |  | implemented |  |
+| `0x9208` | AttachmentUploadCommand | down |  | implemented | Directs the terminal to a separate attachment-upload server. |
 
