@@ -177,6 +177,7 @@ messages:
     dir: down
     family: 808
     status: implemented
+    ack: 0x0805
     note: Immediate snapshot command; also drives periodic capture.
 
   # --- passthrough ---
@@ -246,6 +247,7 @@ messages:
     dir: down
     family: 1078
     status: implemented
+    ack: 0x1206
     note: Instructs the terminal to push recordings to an FTP target.
 
   - id: 0x1206

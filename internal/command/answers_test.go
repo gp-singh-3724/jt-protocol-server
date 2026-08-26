@@ -114,3 +114,65 @@ func TestASeriallessReplyDoesNotMatchAnotherDevicesCommand(t *testing.T) {
 		t.Fatal("a reply from one device completed another device's command")
 	}
 }
+
+func TestAQueryIsNotFinishedByItsAcknowledgement(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := newHarness(t, testConfig())
+
+	// A conforming terminal acknowledges first and answers second. Finishing on
+	// the acknowledgement completes the command a few milliseconds before the
+	// thing that was asked for arrives, returning "it worked" and discarding
+	// the answer.
+	cmd, err := h.d.Send(ctx, device, &jt808.QueryParams{}, command.SourceAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.d.Sent(ctx, gateway.CommandSent{CommandID: cmd.ID, Device: device, Serial: 11})
+
+	h.d.Complete(ctx, gateway.CommandResult{
+		Device: device, Serial: 11, Result: jt808.ResultOK,
+	})
+	if got, _ := h.store.Get(cmd.ID); got.State.Terminal() {
+		t.Fatal("a bare acknowledgement finished a query")
+	}
+
+	answer := &jt808.QueryParamsResp{AckSerial: 11}
+	h.d.Complete(ctx, gateway.CommandResult{
+		Device: device, Serial: 11, Result: jt808.ResultOK, Response: answer,
+	})
+
+	got, _ := h.store.Get(cmd.ID)
+	if !got.State.Terminal() {
+		t.Fatal("the answer did not finish the query")
+	}
+	if got.Response != answer {
+		t.Errorf("stored response is %v, want the answer", got.Response)
+	}
+}
+
+func TestARefusedQueryIsFinishedImmediately(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := newHarness(t, testConfig())
+
+	cmd, err := h.d.Send(ctx, device, &jt808.QueryParams{}, command.SourceAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.d.Sent(ctx, gateway.CommandSent{CommandID: cmd.ID, Device: device, Serial: 12})
+
+	// A terminal that refused the command is not about to answer it. Waiting
+	// for an answer that will never come turns a clear refusal into a timeout.
+	h.d.Complete(ctx, gateway.CommandResult{
+		Device: device, Serial: 12, Result: jt808.ResultFailure,
+	})
+
+	got, _ := h.store.Get(cmd.ID)
+	if !got.State.Terminal() {
+		t.Fatal("a refusal left the command in flight")
+	}
+	if got.OK() {
+		t.Error("a refused command reports OK")
+	}
+}

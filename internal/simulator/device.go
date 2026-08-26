@@ -113,6 +113,10 @@ type Device struct {
 	serial   uint16
 	authCode string
 	routeIdx int
+	// firmwareVersion changes when the platform completes an upgrade, so a
+	// rollout is observable across a simulated fleet rather than being a
+	// message that goes nowhere.
+	firmwareVersion string
 	// pending holds the send time of recent messages, indexed by the low bits
 	// of their serial, so that an acknowledgement can be timed.
 	//
@@ -369,15 +373,38 @@ func (d *Device) handle(msg jt808.Message) {
 		} else {
 			d.stats.AcksUnmatched.Add(1)
 		}
+	case *jt808.UpgradePackage:
+		// A real terminal writes flash and reboots, which takes minutes. The
+		// simulator acknowledges, records the version, and reports the outcome
+		// separately — which is the sequence the platform has to cope with,
+		// including the part where the result arrives with no serial to
+		// correlate on.
+		d.mu.Lock()
+		d.firmwareVersion = body.Version
+		d.mu.Unlock()
+		_ = d.send(&jt808.TerminalGeneralResp{
+			AckSerial: msg.Header.Serial, AckMsgID: msg.Header.MsgID, Result: jt808.ResultOK,
+		})
+		_ = d.send(&jt808.UpgradeResult{
+			Type: jt808.UpgradeTerminal, Result: jt808.UpgradeSuccess,
+		})
+
 	default:
 		// Every other platform message is acknowledged, which is what a
 		// conforming terminal does and what makes command correlation testable.
-		if msg.Decoded() {
-			_ = d.send(&jt808.TerminalGeneralResp{
-				AckSerial: msg.Header.Serial,
-				AckMsgID:  msg.Header.MsgID,
-				Result:    jt808.ResultOK,
-			})
+		if !msg.Decoded() {
+			return
+		}
+		_ = d.send(&jt808.TerminalGeneralResp{
+			AckSerial: msg.Header.Serial,
+			AckMsgID:  msg.Header.MsgID,
+			Result:    jt808.ResultOK,
+		})
+		// A query gets its answer as well as its acknowledgement. Without this
+		// the platform's whole read path — correlation, response payloads, the
+		// storage behind them — is untestable without hardware.
+		if reply := d.answer(msg, time.Now()); reply != nil {
+			_ = d.send(reply)
 		}
 	}
 }

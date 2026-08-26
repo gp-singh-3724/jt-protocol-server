@@ -106,7 +106,10 @@ func (m *Machine) dispatch(ev FrameReceived, h jt808.Header) []Action {
 		if !m.requireActive() {
 			return m.rejectUnauthenticated(h)
 		}
-		return []Action{Publish{Kind: EventLocation, Device: m.device, Msg: ev.Msg, At: ev.At}}
+		// Published and correlated: a position query is a command with an
+		// answer, and the answer is also a position like any other.
+		return append(m.answer(body.AckSerial, body),
+			Publish{Kind: EventLocation, Device: m.device, Msg: ev.Msg, At: ev.At})
 
 	case *jt808.TerminalGeneralResp:
 		if !m.requireActive() {
@@ -137,6 +140,34 @@ func (m *Machine) dispatch(ev FrameReceived, h jt808.Header) []Action {
 			m.ack(h, jt808.ResultOK),
 			Publish{Kind: EventPassthrough, Device: m.device, Msg: ev.Msg, At: ev.At},
 		}
+
+	case *jt808.AVAttributes:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		// What the terminal can encode. It carries no acknowledgement serial,
+		// so it names the query it answers. Published too: whether a device
+		// emits H.265 decides whether a browser can play its stream at all.
+		return []Action{
+			m.ack(h, jt808.ResultOK),
+			m.answerUnserialised(jt808.MsgQueryAVAttributes, body),
+			Publish{Kind: EventDeviceState, Device: m.device, Msg: ev.Msg, At: ev.At},
+		}
+
+	case *jt808.AVResourceList:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		return m.answer(body.AckSerial, body)
+
+	case *jt808.FileUploadComplete:
+		if !m.requireActive() {
+			return m.rejectUnauthenticated(h)
+		}
+		// A recording finished uploading. Published as multimedia, because
+		// what arrived is a file and something has to know it is there.
+		return append(m.answer(body.AckSerial, body),
+			Publish{Kind: EventMultimedia, Device: m.device, Msg: ev.Msg, At: ev.At})
 
 	case *jt808.QueryParamsResp:
 		if !m.requireActive() {

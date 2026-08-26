@@ -285,8 +285,39 @@ func (d *Dispatcher) Complete(ctx context.Context, res gateway.CommandResult) {
 		d.mu.Lock()
 		cmd.Response = res.Response
 		d.mu.Unlock()
+		d.finish(ctx, cmd, StateAcked, res.Result, "")
+		return
 	}
+
+	// A general response to a command that declares its own answer means the
+	// terminal received it, not that it answered.
+	//
+	// A conforming terminal acknowledges first and answers second, so
+	// finishing here would complete the command a few milliseconds before the
+	// thing that was asked for arrived — returning "it worked" and discarding
+	// the answer. The declared acknowledgement comes from messages.yaml, so
+	// this cannot drift from the protocol table.
+	//
+	// A non-OK result is final either way: a terminal that refused the command
+	// is not about to answer it.
+	if res.Result == ResultOK && expectsAnswer(cmd.MsgID) {
+		d.log.Debug("acknowledged; waiting for the answer",
+			"command", cmd.ID, "msg", cmd.MsgID.String())
+		return
+	}
+
 	d.finish(ctx, cmd, StateAcked, res.Result, "")
+}
+
+// ResultOK mirrors jt808.ResultOK, so this package's control flow reads
+// without a protocol import at every branch.
+const ResultOK = 0
+
+// expectsAnswer reports whether a command is answered by a message of its own
+// rather than by the general response.
+func expectsAnswer(id jt808.MsgID) bool {
+	meta, ok := jt808.Meta(id)
+	return ok && meta.Ack != 0
 }
 
 // oldestInFlightLocked finds the longest-waiting unfinished command of one

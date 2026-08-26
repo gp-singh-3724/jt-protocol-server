@@ -326,7 +326,7 @@ var msgMeta = map[MsgID]MessageMeta{
 	MsgQueryAreaOrRoute:        {Name: "QueryAreaOrRoute", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0608},
 	MsgQueryDriverIdentity:     {Name: "QueryDriverIdentity", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0702},
 	MsgMultimediaUploadResp:    {Name: "MultimediaUploadResp", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
-	MsgCameraShot:              {Name: "CameraShot", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
+	MsgCameraShot:              {Name: "CameraShot", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0805},
 	MsgStoredMediaQuery:        {Name: "StoredMediaQuery", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0802},
 	MsgStoredMediaUpload:       {Name: "StoredMediaUpload", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
 	MsgRecordStart:             {Name: "RecordStart", Dir: Downlink, Family: "808", Subpackage: false, Ack: 0x0000},
@@ -339,7 +339,7 @@ var msgMeta = map[MsgID]MessageMeta{
 	MsgPlaybackRequest:         {Name: "PlaybackRequest", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
 	MsgPlaybackControl:         {Name: "PlaybackControl", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
 	MsgQueryResourceList:       {Name: "QueryResourceList", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x1205},
-	MsgFileUploadRequest:       {Name: "FileUploadRequest", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
+	MsgFileUploadRequest:       {Name: "FileUploadRequest", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x1206},
 	MsgFileUploadControl:       {Name: "FileUploadControl", Dir: Downlink, Family: "1078", Subpackage: false, Ack: 0x0000},
 	MsgAttachmentUploadCommand: {Name: "AttachmentUploadCommand", Dir: Downlink, Family: "jsatl", Subpackage: false, Ack: 0x0000},
 }

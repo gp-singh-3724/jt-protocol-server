@@ -113,7 +113,11 @@ func TestSendAndAcknowledge(t *testing.T) {
 	h := newHarness(t, testConfig())
 	ctx := context.Background()
 
-	cmd, err := h.d.Send(ctx, device, &jt808.QueryParams{}, command.SourceAPI)
+	// A text message is answered by the general response, so acknowledging it
+	// is the whole of its lifecycle. Commands that carry a question of their
+	// own are not finished by an acknowledgement — see
+	// TestAQueryIsNotFinishedByItsAcknowledgement.
+	cmd, err := h.d.Send(ctx, device, &jt808.TextMessage{Text: "hello"}, command.SourceAPI)
 	if err != nil {
 		t.Fatalf("Send() error = %v", err)
 	}
@@ -155,13 +159,13 @@ func TestCorrelationSurvivesSerialWrap(t *testing.T) {
 	h := newHarness(t, testConfig())
 	ctx := context.Background()
 
-	older, err := h.d.Send(ctx, device, &jt808.QueryParams{}, command.SourceAPI)
+	older, err := h.d.Send(ctx, device, &jt808.TextMessage{Text: "one"}, command.SourceAPI)
 	if err != nil {
 		t.Fatalf("Send() error = %v", err)
 	}
 	h.d.Sent(ctx, gateway.CommandSent{CommandID: older.ID, Device: device, Serial: 42, Epoch: 0})
 
-	newer, err := h.d.Send(ctx, device, &jt808.QueryParams{}, command.SourceAPI)
+	newer, err := h.d.Send(ctx, device, &jt808.TextMessage{Text: "two"}, command.SourceAPI)
 	if err != nil {
 		t.Fatalf("Send() error = %v", err)
 	}
@@ -299,7 +303,7 @@ func TestWaitReturnsOnCompletion(t *testing.T) {
 	h := newHarness(t, testConfig())
 	ctx := context.Background()
 
-	cmd, err := h.d.Send(ctx, device, &jt808.QueryParams{}, command.SourceAPI)
+	cmd, err := h.d.Send(ctx, device, &jt808.TextMessage{Text: "hello"}, command.SourceAPI)
 	if err != nil {
 		t.Fatalf("Send() error = %v", err)
 	}
