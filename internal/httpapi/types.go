@@ -40,6 +40,10 @@ type deviceEntry struct {
 	Plate    string `json:"plate,omitempty"`
 	MSISDN   string `json:"msisdn,omitempty"`
 	Firmware string `json:"firmware,omitempty"`
+	// Hardware and ICCID come from 0x0107, which is the only way to ask a
+	// terminal what it is. Empty until something has asked.
+	Hardware string `json:"hardware,omitempty"`
+	ICCID    string `json:"iccid,omitempty"`
 	Disabled bool   `json:"disabled"`
 	// MediaReady reports whether this device can stream. Without a recorded
 	// twelve-digit identifier the relay cannot resolve it and every stream
@@ -53,6 +57,7 @@ func newDeviceEntry(d pg.Device) deviceEntry {
 		IMEI: string(d.IMEI), TenantID: d.TenantID, WireID: string(d.WireID),
 		SIM1078: string(d.SIM1078), Variant: d.Variant, Profile: d.Profile,
 		Plate: d.Plate, MSISDN: d.MSISDN, Firmware: d.Firmware,
+		Hardware: d.Hardware, ICCID: d.ICCID,
 		Disabled: d.Disabled, MediaReady: d.SIM1078 != "",
 	}
 }

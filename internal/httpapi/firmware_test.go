@@ -11,9 +11,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gurpreetsingh/jt-protocol-server/internal/httpapi"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/blob"
+	"github.com/gurpreetsingh/jt-protocol-server/internal/store/pg"
+	"github.com/gurpreetsingh/jt-protocol-server/pkg/jt808"
 )
 
 func firmwareServer(t *testing.T) (*httpapi.Server, *blob.Memory) {
@@ -143,5 +146,43 @@ func TestFirmwareListReportsWhatWasStored(t *testing.T) {
 	}
 	if !versions["2.4.0"] || !versions["2.5.0"] {
 		t.Errorf("listed versions %v, want both", versions)
+	}
+}
+
+func TestDriverHistoryOmitsTheIdentityNumber(t *testing.T) {
+	t.Parallel()
+
+	fleet := &fakeFleet{drivers: []pg.DriverSession{{
+		Device: "861234567890123", State: jt808.DriverCardInserted,
+		Name: "Ramesh Kumar", CertificateCode: "DL0420110012345",
+		Authority: "Delhi RTO", IDNumber: "SHOULD-NOT-APPEAR",
+		CertExpires: time.Date(2030, 6, 30, 0, 0, 0, 0, time.UTC),
+		OccurredAt:  time.Now().Add(-time.Hour), IngestedAt: time.Now(),
+	}}}
+	srv := httpapi.New(httpapi.Config{}, httpapi.Options{
+		Fleet: fleet, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+		"/api/v1/devices/861234567890123/drivers", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code = %d: %s", rec.Code, rec.Body)
+	}
+	body := rec.Body.String()
+
+	// The identity number is collected because the terminal reports it and it
+	// is the strongest link between an alarm and a person. It has no place on a
+	// fleet dashboard, and a field that is never sent cannot leak.
+	if strings.Contains(body, "SHOULD-NOT-APPEAR") {
+		t.Error("the driver identity number reached the API response")
+	}
+	if !strings.Contains(body, "Ramesh Kumar") || !strings.Contains(body, "on-duty") {
+		t.Errorf("the driver's name or duty state is missing: %s", body)
+	}
+	if !strings.Contains(body, "2030-06-30") {
+		t.Errorf("certificate expiry missing: %s", body)
 	}
 }

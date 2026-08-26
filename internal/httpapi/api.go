@@ -34,6 +34,7 @@ type Fleet interface {
 	RecentAlarms(ctx context.Context, openOnly bool, limit int) ([]pg.AlarmRecord, error)
 	AcknowledgeAlarm(ctx context.Context, id int64, by, note string) error
 	CommandsForDevice(ctx context.Context, device jtid.CanonicalID, limit int) ([]pg.CommandRecord, error)
+	DriversForDevice(ctx context.Context, device jtid.CanonicalID, limit int) ([]pg.DriverSession, error)
 }
 
 // Telemetry reads position history.
@@ -165,6 +166,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/devices/{imei}", s.handleDevice)
 	s.mux.HandleFunc("GET /api/v1/devices/{imei}/track", s.handleTrack)
 	s.mux.HandleFunc("GET /api/v1/devices/{imei}/commands", s.handleDeviceCommands)
+	s.mux.HandleFunc("GET /api/v1/devices/{imei}/drivers", s.handleDeviceDrivers)
 	s.mux.HandleFunc("POST /api/v1/devices/{imei}/commands", s.handleIssueCommand)
 	s.mux.HandleFunc("POST /api/v1/devices/{imei}/tap", s.handleTap)
 	s.mux.HandleFunc("DELETE /api/v1/devices/{imei}/tap", s.handleUntap)

@@ -27,6 +27,7 @@ const device = jtid.CanonicalID("861234567890123")
 var epoch = time.Date(2026, 8, 27, 12, 0, 0, 0, time.UTC)
 
 type fakeFleet struct {
+	drivers  []pg.DriverSession
 	mu       sync.Mutex
 	devices  []pg.Device
 	statuses []pg.Status
@@ -90,6 +91,14 @@ func (f *fakeFleet) CommandsForDevice(context.Context, jtid.CanonicalID, int) ([
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.commands, nil
+}
+
+func (f *fakeFleet) DriversForDevice(
+	_ context.Context, _ jtid.CanonicalID, _ int,
+) ([]pg.DriverSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.drivers, nil
 }
 
 type fakeTelemetry struct{ points []ch.Position }

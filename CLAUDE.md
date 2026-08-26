@@ -29,7 +29,7 @@ Always use `make` targets. Do not invent `go` invocations.
 | Path | Holds |
 |---|---|
 | `pkg/jt808`, `pkg/jt1078`, `pkg/jtsatl` | **Pure protocol codecs.** No I/O. See invariant 1. |
-| `pkg/jt808/messages.yaml` | Single source of truth for ~80 message IDs — generates Go + docs |
+| `pkg/jt808/messages.yaml` | Single source of truth for all 67 implemented message IDs — generates Go + docs |
 | `internal/app` | Shared bootstrap: config, logging, health, ordered shutdown |
 | `internal/gateway` | TCP listener, connection shell, dispatch |
 | `internal/gateway/session` | Pure session state machine (`Step(Event) []Action`) |

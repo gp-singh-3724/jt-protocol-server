@@ -549,3 +549,61 @@ func hexString(b []byte) string {
 	}
 	return string(out)
 }
+
+// driverEntry is one driver card event as the console sees it.
+//
+// The identity number is deliberately absent. It is collected because the
+// terminal reports it and it is the strongest link between an alarm and a
+// person, and it has no place on a fleet dashboard: the name and the licence
+// number identify the driver for every operational purpose this surface
+// serves. It stays in the database for the cases that genuinely need it.
+type driverEntry struct {
+	State           string `json:"state"`
+	Name            string `json:"name,omitempty"`
+	CertificateCode string `json:"certificate_code,omitempty"`
+	Authority       string `json:"authority,omitempty"`
+	CertExpires     string `json:"certificate_expires,omitempty"`
+	OccurredAt      string `json:"occurred_at"`
+	IngestedAt      string `json:"ingested_at"`
+}
+
+func (s *Server) handleDeviceDrivers(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Fleet == nil {
+		writeError(w, http.StatusServiceUnavailable, "no fleet store configured")
+		return
+	}
+	records, err := s.opts.Fleet.DriversForDevice(r.Context(),
+		jtid.CanonicalID(r.PathValue("imei")), intParam(r, "limit", 50))
+	if err != nil {
+		s.fail(w, "driver history", err)
+		return
+	}
+
+	out := make([]driverEntry, 0, len(records))
+	for _, rec := range records {
+		e := driverEntry{
+			State:           driverStateName(rec.State),
+			Name:            rec.Name,
+			CertificateCode: rec.CertificateCode,
+			Authority:       rec.Authority,
+			OccurredAt:      rec.OccurredAt.UTC().Format(time.RFC3339),
+			IngestedAt:      rec.IngestedAt.UTC().Format(time.RFC3339),
+		}
+		if !rec.CertExpires.IsZero() {
+			e.CertExpires = rec.CertExpires.UTC().Format("2006-01-02")
+		}
+		out = append(out, e)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"drivers": out, "count": len(out)})
+}
+
+func driverStateName(state uint8) string {
+	switch state {
+	case jt808.DriverCardInserted:
+		return "on-duty"
+	case jt808.DriverCardRemoved:
+		return "off-duty"
+	default:
+		return "unknown"
+	}
+}

@@ -11,6 +11,8 @@ Start here. This index is organised by **task**, not by topic — find what you 
 | **Adding a JT808 message** | [`../pkg/jt808/CLAUDE.md`](../pkg/jt808/CLAUDE.md) → [`02-protocol/jt808/`](02-protocol/jt808/) → [`05-development/testing-strategy.md`](05-development/testing-strategy.md) |
 | **Debugging a misbehaving device** | [`02-protocol/vendor-quirks.md`](02-protocol/vendor-quirks.md) → [`02-protocol/translation-notes.md`](02-protocol/translation-notes.md) → [`02-protocol/captured-frames/`](02-protocol/captured-frames/) |
 | **Working on the gateway** | [`01-architecture/components/tcp-gateway.md`](01-architecture/components/tcp-gateway.md) → [`01-architecture/invariants.md`](01-architecture/invariants.md) → [`../internal/gateway/CLAUDE.md`](../internal/gateway/CLAUDE.md) |
+| **Setting up geofences** | [`02-protocol/jt808/geofencing.md`](02-protocol/jt808/geofencing.md) |
+| **Rolling out firmware** | [`04-operations/firmware-upgrade.md`](04-operations/firmware-upgrade.md) |
 | **Touching video** | [`02-protocol/jt1078/device-identity.md`](02-protocol/jt1078/device-identity.md) → [`01-architecture/components/media-relay.md`](01-architecture/components/media-relay.md) → [`03-capacity/egress-economics.md`](03-capacity/egress-economics.md) |
 | **Asking "will this scale / what will it cost"** | [`03-capacity/GENERATED-capacity.md`](03-capacity/GENERATED-capacity.md) → [`03-capacity/GENERATED-cost.md`](03-capacity/GENERATED-cost.md) → [`03-capacity/scaling-playbook.md`](03-capacity/scaling-playbook.md) |
 | **Wondering why something is the way it is** | [`adr/`](adr/) — grep for the topic |
