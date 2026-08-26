@@ -1,0 +1,101 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  enable:
+    # correctness
+    - errcheck
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - errorlint
+    - nilerr
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+    - noctx
+    - contextcheck
+    - makezero
+    - exhaustive
+    - durationcheck
+    - asasalint
+    - copyloopvar
+    - intrange
+    # security and numeric safety
+    - gosec
+    # style and structure
+    - revive
+    - gocritic
+    - unconvert
+    - prealloc
+    - perfsprint
+    - usestdlibvars
+    - misspell
+    - dupword
+    - godot
+    - nolintlint
+    - depguard
+    - importas
+
+  settings:
+    # pkg/ is the public contract: pure, no I/O, no project-internal imports.
+    # This is invariant 1 in CLAUDE.md, enforced rather than documented.
+    depguard:
+      rules:
+        pkg-purity:
+          files:
+            - "**/pkg/**"
+            - "!**/pkg/**/*_test.go"
+          deny:
+            - pkg: "github.com/gurpreetsingh/jt-protocol-server/internal"
+              desc: "pkg/ must not import internal/ — codecs stay pure and publishable"
+            - pkg: "net"
+              desc: "pkg/ must not do I/O"
+            - pkg: "os"
+              desc: "pkg/ must not do I/O"
+            - pkg: "log"
+              desc: "pkg/ must not log — return typed errors instead"
+            - pkg: "log/slog"
+              desc: "pkg/ must not log — return typed errors instead"
+            - pkg: "context"
+              desc: "pkg/ decoders are total functions; they do not cancel"
+
+    exhaustive:
+      default-signifies-exhaustive: false
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+    revive:
+      rules:
+        - name: exported
+        - name: early-return
+        - name: error-strings
+        - name: error-naming
+        - name: var-naming
+        - name: receiver-naming
+
+    gosec:
+      # G115 (integer conversion overflow) stays ON. This codebase is full of
+      # uint16(len(body)) and int(hdr.BodyLen); truncation there is the bug that
+      # works for three months and then breaks on a 70KB attachment chunk.
+      # Suppress per-site with a written justification, never globally.
+      excludes: []
+
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gosec, prealloc, dupword]
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/gurpreetsingh/jt-protocol-server

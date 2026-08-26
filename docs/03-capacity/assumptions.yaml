@@ -1,0 +1,147 @@
+# Every capacity and cost input for jt-protocol-server is typed HERE and
+# nowhere else. tools/capacitymodel reads this file, computes the derived
+# figures, and regenerates GENERATED-capacity.md and GENERATED-cost.md. CI
+# fails when those files are stale, which is what stops the numbers rotting.
+#
+# confidence: high   = measured, or fixed by a standard or a price list
+#             medium = reasoned from comparable systems
+#             low    = a guess; attack this one first when reality diverges
+
+meta:
+  region: ap-south-1
+  price_date: "2026-08-26"
+  currency: USD
+
+# Scenarios vary only the two inputs that dominate everything downstream.
+scenarios:
+  - name: pilot
+    devices: 1000
+    video_concurrency: 0.02
+  - name: launch
+    devices: 25000
+    video_concurrency: 0.05
+  - name: year1
+    devices: 100000
+    video_concurrency: 0.05
+  - name: year3
+    devices: 300000
+    video_concurrency: 0.05
+
+fleet:
+  position_interval:
+    value: 10
+    unit: s
+    source: "JT808 0x0200 cadence. The PDFs require recording with ignition off, so this runs ~24/7 rather than only while driving — a major cost driver and a plausible thing to renegotiate."
+    confidence: high
+  heartbeat_interval:
+    value: 30
+    unit: s
+    source: "JT808 0x0002 default"
+    confidence: high
+  non_position_overhead:
+    value: 1.33
+    unit: ratio
+    source: "Heartbeats and acks relative to position reports at the intervals above"
+    confidence: high
+
+gateway:
+  conns_per_shard:
+    value: 12500
+    unit: connections
+    source: "Chosen so that losing one shard reconnects <15% of the fleet"
+    confidence: medium
+  bytes_per_conn:
+    value: 16384
+    unit: bytes
+    source: "Two goroutine stacks plus a 4KB reader and a bounded write channel. NOT YET MEASURED — remeasure after the first load run and correct this."
+    confidence: low
+
+events:
+  bytes_per_location_event:
+    value: 60
+    unit: bytes
+    source: "Protobuf-encoded LocationReport with EventHeader"
+    confidence: medium
+  kafka_replication:
+    value: 3
+    unit: copies
+    source: "MSK default"
+    confidence: high
+  kafka_retention:
+    value: 168
+    unit: h
+    source: "7 days, enough to replay a bad consumer deploy"
+    confidence: medium
+
+telemetry_store:
+  compressed_bytes_per_row:
+    value: 12
+    unit: bytes
+    source: "ClickHouse after ~10x compression; coordinates and timestamps compress far better than the blended figure suggests"
+    confidence: medium
+  merge_headroom:
+    value: 2.0
+    unit: ratio
+    source: "Free space multiple needed for merges; running ClickHouse near full is how you lose a weekend"
+    confidence: high
+
+media:
+  main_bitrate:
+    value: 2.0
+    unit: Mbps
+    source: "1080p H.264 main stream per the device specs"
+    confidence: high
+  sub_bitrate:
+    value: 0.512
+    unit: Mbps
+    source: "Sub-stream, our live-view default per ADR-0014"
+    confidence: high
+  streams_per_relay:
+    value: 500
+    unit: streams
+    source: "Transmux-only relay, ~1 Gbps per node. NOT YET MEASURED — establish in load scenario S6."
+    confidence: low
+
+snapshots:
+  enabled_fraction:
+    value: 0.05
+    unit: ratio
+    source: "Periodic capture is opt-in per tenant; this is the assumed steady-state adoption"
+    confidence: low
+  interval:
+    value: 60
+    unit: s
+    source: "Conservative default. The PDFs allow 5s, which at fleet scale is 86 TB/day — hence admission control."
+    confidence: medium
+  bytes_per_image:
+    value: 100000
+    unit: bytes
+    source: "1080p JPEG at moderate quality"
+    confidence: medium
+  retention:
+    value: 90
+    unit: days
+    source: "Evidence retention before Glacier transition"
+    confidence: medium
+
+prices:
+  aws_egress_per_gb:
+    value: 0.09
+    unit: USD/GB
+    source: "ap-south-1 data transfer out to internet, first 10TB tier, list price"
+    confidence: high
+  aws_egress_tiered_per_gb:
+    value: 0.05
+    unit: USD/GB
+    source: "Blended rate above 150TB/mo"
+    confidence: medium
+  baremetal_egress_per_gb:
+    value: 0.002
+    unit: USD/GB
+    source: "Indian colo / unmetered port amortised. Verify against a real quote — unmetered vs 95th-percentile billing is most of the gap."
+    confidence: low
+  s3_standard_per_gb_month:
+    value: 0.025
+    unit: USD/GB/month
+    source: "S3 Standard, ap-south-1"
+    confidence: high

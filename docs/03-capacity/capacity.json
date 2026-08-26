@@ -1,0 +1,653 @@
+{
+  "meta": {
+    "Region": "ap-south-1",
+    "PriceDate": "2026-08-26",
+    "Currency": "USD"
+  },
+  "scenarios": [
+    {
+      "scenario": {
+        "Name": "pilot",
+        "Devices": 1000,
+        "VideoConcurrency": 0.02
+      },
+      "message_rate": {
+        "name": "Inbound message rate",
+        "value": 133,
+        "unit": "msg/s",
+        "symbolic": "Position report rate × non_position_overhead",
+        "substituted": "100 msg/s × 1.33"
+      },
+      "location_rate": {
+        "name": "Position report rate",
+        "value": 100,
+        "unit": "msg/s",
+        "symbolic": "devices / position_interval",
+        "substituted": "1,000 / 10 s"
+      },
+      "rows_per_day": {
+        "name": "Location rows per day",
+        "value": 8640000,
+        "unit": "rows/day",
+        "symbolic": "Position report rate × seconds_per_day",
+        "substituted": "100 msg/s × 86,400"
+      },
+      "rows_per_year": {
+        "name": "Location rows per year",
+        "value": 3153600000,
+        "unit": "rows/yr",
+        "symbolic": "Location rows per day × days_per_year",
+        "substituted": "8,640,000 rows/day × 365"
+      },
+      "shards": {
+        "name": "Gateway shards",
+        "value": 0.08,
+        "unit": "shards",
+        "symbolic": "devices / conns_per_shard",
+        "substituted": "1,000 / 12,500"
+      },
+      "gateway_ram": {
+        "name": "Gateway connection memory",
+        "value": 0.016384000000000003,
+        "unit": "GB",
+        "symbolic": "devices × bytes_per_conn × 1/bytes_per_GB",
+        "substituted": "1,000 × 16,384 B × 1.00e-09"
+      },
+      "clickhouse_tb_per_year": {
+        "name": "ClickHouse growth per year",
+        "value": 0.0378432,
+        "unit": "TB/yr",
+        "symbolic": "Location rows per year × compressed_bytes_per_row × 1/bytes_per_TB",
+        "substituted": "3,153,600,000 rows/yr × 12 B × 1.00e-12"
+      },
+      "clickhouse_provision": {
+        "name": "ClickHouse provisioned capacity",
+        "value": 0.0756864,
+        "unit": "TB",
+        "symbolic": "ClickHouse growth per year × merge_headroom",
+        "substituted": "0.0378 TB/yr × 2"
+      },
+      "kafka_gb_per_day": {
+        "name": "Kafka ingest per day",
+        "value": 1.5552000000000001,
+        "unit": "GB/day",
+        "symbolic": "Location rows per day × bytes_per_location_event × kafka_replication × 1/bytes_per_GB",
+        "substituted": "8,640,000 rows/day × 60 B × 3 × 1.00e-09"
+      },
+      "streams": {
+        "name": "Concurrent live streams",
+        "value": 20,
+        "unit": "streams",
+        "symbolic": "devices × video_concurrency",
+        "substituted": "1,000 × 0.02"
+      },
+      "main_gbps": {
+        "name": "Main-stream egress",
+        "value": 0.04,
+        "unit": "Gbps",
+        "symbolic": "Concurrent live streams × main_bitrate × 1/1000",
+        "substituted": "20 streams × 2 Mbps × 0.001"
+      },
+      "sub_gbps": {
+        "name": "Sub-stream egress",
+        "value": 0.01024,
+        "unit": "Gbps",
+        "symbolic": "Concurrent live streams × sub_bitrate × 1/1000",
+        "substituted": "20 streams × 0.512 Mbps × 0.001"
+      },
+      "main_tb_month": {
+        "name": "Main-stream egress per month",
+        "value": 12.96,
+        "unit": "TB/mo",
+        "symbolic": "Main-stream egress × 1/8 (bits→bytes) × seconds_per_month × 1/1000 (GB→TB)",
+        "substituted": "0.04 Gbps × 0.125 × 2,592,000 × 0.001"
+      },
+      "sub_tb_month": {
+        "name": "Sub-stream egress per month",
+        "value": 3.3177600000000003,
+        "unit": "TB/mo",
+        "symbolic": "Sub-stream egress × 1/8 (bits→bytes) × seconds_per_month × 1/1000 (GB→TB)",
+        "substituted": "0.0102 Gbps × 0.125 × 2,592,000 × 0.001"
+      },
+      "relay_nodes": {
+        "name": "Relay nodes",
+        "value": 0.04,
+        "unit": "nodes",
+        "symbolic": "Concurrent live streams / streams_per_relay",
+        "substituted": "20 streams / 500"
+      },
+      "images_per_sec": {
+        "name": "Snapshot upload rate",
+        "value": 0.8333333333333334,
+        "unit": "img/s",
+        "symbolic": "devices × enabled_fraction × 1/interval",
+        "substituted": "1,000 × 0.05 × 0.0167 1/s"
+      },
+      "tb_per_day": {
+        "name": "Snapshot ingest per day",
+        "value": 0.007200000000000001,
+        "unit": "TB/day",
+        "symbolic": "Snapshot upload rate × bytes_per_image × seconds_per_day × 1/bytes_per_TB",
+        "substituted": "0.8333 img/s × 100,000 B × 86,400 × 1.00e-12"
+      },
+      "resident_tb": {
+        "name": "Snapshot storage resident",
+        "value": 0.648,
+        "unit": "TB",
+        "symbolic": "Snapshot ingest per day × retention",
+        "substituted": "0.0072 TB/day × 90 days"
+      },
+      "main_on_aws": {
+        "name": "Main stream on AWS",
+        "value": 648,
+        "unit": "USD/mo",
+        "symbolic": "Main-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "13 TB/mo × 1,000 × 0.05 USD"
+      },
+      "sub_on_aws": {
+        "name": "Sub stream on AWS",
+        "value": 165.88800000000003,
+        "unit": "USD/mo",
+        "symbolic": "Sub-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "3.32 TB/mo × 1,000 × 0.05 USD"
+      },
+      "sub_on_baremetal": {
+        "name": "Sub stream on bare metal",
+        "value": 6.6355200000000005,
+        "unit": "USD/mo",
+        "symbolic": "Sub-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "3.32 TB/mo × 1,000 × 0.002 USD"
+      },
+      "snapshot_storage": {
+        "name": "Snapshot storage cost",
+        "value": 16.2,
+        "unit": "USD/mo",
+        "symbolic": "Snapshot storage resident × GB_per_TB × s3_standard_per_gb_month",
+        "substituted": "0.648 TB × 1,000 × 0.025 USD"
+      }
+    },
+    {
+      "scenario": {
+        "Name": "launch",
+        "Devices": 25000,
+        "VideoConcurrency": 0.05
+      },
+      "message_rate": {
+        "name": "Inbound message rate",
+        "value": 3325,
+        "unit": "msg/s",
+        "symbolic": "Position report rate × non_position_overhead",
+        "substituted": "2,500 msg/s × 1.33"
+      },
+      "location_rate": {
+        "name": "Position report rate",
+        "value": 2500,
+        "unit": "msg/s",
+        "symbolic": "devices / position_interval",
+        "substituted": "25,000 / 10 s"
+      },
+      "rows_per_day": {
+        "name": "Location rows per day",
+        "value": 216000000,
+        "unit": "rows/day",
+        "symbolic": "Position report rate × seconds_per_day",
+        "substituted": "2,500 msg/s × 86,400"
+      },
+      "rows_per_year": {
+        "name": "Location rows per year",
+        "value": 78840000000,
+        "unit": "rows/yr",
+        "symbolic": "Location rows per day × days_per_year",
+        "substituted": "216,000,000 rows/day × 365"
+      },
+      "shards": {
+        "name": "Gateway shards",
+        "value": 2,
+        "unit": "shards",
+        "symbolic": "devices / conns_per_shard",
+        "substituted": "25,000 / 12,500"
+      },
+      "gateway_ram": {
+        "name": "Gateway connection memory",
+        "value": 0.4096,
+        "unit": "GB",
+        "symbolic": "devices × bytes_per_conn × 1/bytes_per_GB",
+        "substituted": "25,000 × 16,384 B × 1.00e-09"
+      },
+      "clickhouse_tb_per_year": {
+        "name": "ClickHouse growth per year",
+        "value": 0.94608,
+        "unit": "TB/yr",
+        "symbolic": "Location rows per year × compressed_bytes_per_row × 1/bytes_per_TB",
+        "substituted": "78,840,000,000 rows/yr × 12 B × 1.00e-12"
+      },
+      "clickhouse_provision": {
+        "name": "ClickHouse provisioned capacity",
+        "value": 1.89216,
+        "unit": "TB",
+        "symbolic": "ClickHouse growth per year × merge_headroom",
+        "substituted": "0.9461 TB/yr × 2"
+      },
+      "kafka_gb_per_day": {
+        "name": "Kafka ingest per day",
+        "value": 38.88,
+        "unit": "GB/day",
+        "symbolic": "Location rows per day × bytes_per_location_event × kafka_replication × 1/bytes_per_GB",
+        "substituted": "216,000,000 rows/day × 60 B × 3 × 1.00e-09"
+      },
+      "streams": {
+        "name": "Concurrent live streams",
+        "value": 1250,
+        "unit": "streams",
+        "symbolic": "devices × video_concurrency",
+        "substituted": "25,000 × 0.05"
+      },
+      "main_gbps": {
+        "name": "Main-stream egress",
+        "value": 2.5,
+        "unit": "Gbps",
+        "symbolic": "Concurrent live streams × main_bitrate × 1/1000",
+        "substituted": "1,250 streams × 2 Mbps × 0.001"
+      },
+      "sub_gbps": {
+        "name": "Sub-stream egress",
+        "value": 0.64,
+        "unit": "Gbps",
+        "symbolic": "Concurrent live streams × sub_bitrate × 1/1000",
+        "substituted": "1,250 streams × 0.512 Mbps × 0.001"
+      },
+      "main_tb_month": {
+        "name": "Main-stream egress per month",
+        "value": 810,
+        "unit": "TB/mo",
+        "symbolic": "Main-stream egress × 1/8 (bits→bytes) × seconds_per_month × 1/1000 (GB→TB)",
+        "substituted": "2.5 Gbps × 0.125 × 2,592,000 × 0.001"
+      },
+      "sub_tb_month": {
+        "name": "Sub-stream egress per month",
+        "value": 207.36,
+        "unit": "TB/mo",
+        "symbolic": "Sub-stream egress × 1/8 (bits→bytes) × seconds_per_month × 1/1000 (GB→TB)",
+        "substituted": "0.64 Gbps × 0.125 × 2,592,000 × 0.001"
+      },
+      "relay_nodes": {
+        "name": "Relay nodes",
+        "value": 2.5,
+        "unit": "nodes",
+        "symbolic": "Concurrent live streams / streams_per_relay",
+        "substituted": "1,250 streams / 500"
+      },
+      "images_per_sec": {
+        "name": "Snapshot upload rate",
+        "value": 20.833333333333332,
+        "unit": "img/s",
+        "symbolic": "devices × enabled_fraction × 1/interval",
+        "substituted": "25,000 × 0.05 × 0.0167 1/s"
+      },
+      "tb_per_day": {
+        "name": "Snapshot ingest per day",
+        "value": 0.18,
+        "unit": "TB/day",
+        "symbolic": "Snapshot upload rate × bytes_per_image × seconds_per_day × 1/bytes_per_TB",
+        "substituted": "20.8 img/s × 100,000 B × 86,400 × 1.00e-12"
+      },
+      "resident_tb": {
+        "name": "Snapshot storage resident",
+        "value": 16.2,
+        "unit": "TB",
+        "symbolic": "Snapshot ingest per day × retention",
+        "substituted": "0.18 TB/day × 90 days"
+      },
+      "main_on_aws": {
+        "name": "Main stream on AWS",
+        "value": 40500,
+        "unit": "USD/mo",
+        "symbolic": "Main-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "810 TB/mo × 1,000 × 0.05 USD"
+      },
+      "sub_on_aws": {
+        "name": "Sub stream on AWS",
+        "value": 10368,
+        "unit": "USD/mo",
+        "symbolic": "Sub-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "207.4 TB/mo × 1,000 × 0.05 USD"
+      },
+      "sub_on_baremetal": {
+        "name": "Sub stream on bare metal",
+        "value": 414.72,
+        "unit": "USD/mo",
+        "symbolic": "Sub-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "207.4 TB/mo × 1,000 × 0.002 USD"
+      },
+      "snapshot_storage": {
+        "name": "Snapshot storage cost",
+        "value": 405,
+        "unit": "USD/mo",
+        "symbolic": "Snapshot storage resident × GB_per_TB × s3_standard_per_gb_month",
+        "substituted": "16.2 TB × 1,000 × 0.025 USD"
+      }
+    },
+    {
+      "scenario": {
+        "Name": "year1",
+        "Devices": 100000,
+        "VideoConcurrency": 0.05
+      },
+      "message_rate": {
+        "name": "Inbound message rate",
+        "value": 13300,
+        "unit": "msg/s",
+        "symbolic": "Position report rate × non_position_overhead",
+        "substituted": "10,000 msg/s × 1.33"
+      },
+      "location_rate": {
+        "name": "Position report rate",
+        "value": 10000,
+        "unit": "msg/s",
+        "symbolic": "devices / position_interval",
+        "substituted": "100,000 / 10 s"
+      },
+      "rows_per_day": {
+        "name": "Location rows per day",
+        "value": 864000000,
+        "unit": "rows/day",
+        "symbolic": "Position report rate × seconds_per_day",
+        "substituted": "10,000 msg/s × 86,400"
+      },
+      "rows_per_year": {
+        "name": "Location rows per year",
+        "value": 315360000000,
+        "unit": "rows/yr",
+        "symbolic": "Location rows per day × days_per_year",
+        "substituted": "864,000,000 rows/day × 365"
+      },
+      "shards": {
+        "name": "Gateway shards",
+        "value": 8,
+        "unit": "shards",
+        "symbolic": "devices / conns_per_shard",
+        "substituted": "100,000 / 12,500"
+      },
+      "gateway_ram": {
+        "name": "Gateway connection memory",
+        "value": 1.6384,
+        "unit": "GB",
+        "symbolic": "devices × bytes_per_conn × 1/bytes_per_GB",
+        "substituted": "100,000 × 16,384 B × 1.00e-09"
+      },
+      "clickhouse_tb_per_year": {
+        "name": "ClickHouse growth per year",
+        "value": 3.78432,
+        "unit": "TB/yr",
+        "symbolic": "Location rows per year × compressed_bytes_per_row × 1/bytes_per_TB",
+        "substituted": "315,360,000,000 rows/yr × 12 B × 1.00e-12"
+      },
+      "clickhouse_provision": {
+        "name": "ClickHouse provisioned capacity",
+        "value": 7.56864,
+        "unit": "TB",
+        "symbolic": "ClickHouse growth per year × merge_headroom",
+        "substituted": "3.78 TB/yr × 2"
+      },
+      "kafka_gb_per_day": {
+        "name": "Kafka ingest per day",
+        "value": 155.52,
+        "unit": "GB/day",
+        "symbolic": "Location rows per day × bytes_per_location_event × kafka_replication × 1/bytes_per_GB",
+        "substituted": "864,000,000 rows/day × 60 B × 3 × 1.00e-09"
+      },
+      "streams": {
+        "name": "Concurrent live streams",
+        "value": 5000,
+        "unit": "streams",
+        "symbolic": "devices × video_concurrency",
+        "substituted": "100,000 × 0.05"
+      },
+      "main_gbps": {
+        "name": "Main-stream egress",
+        "value": 10,
+        "unit": "Gbps",
+        "symbolic": "Concurrent live streams × main_bitrate × 1/1000",
+        "substituted": "5,000 streams × 2 Mbps × 0.001"
+      },
+      "sub_gbps": {
+        "name": "Sub-stream egress",
+        "value": 2.56,
+        "unit": "Gbps",
+        "symbolic": "Concurrent live streams × sub_bitrate × 1/1000",
+        "substituted": "5,000 streams × 0.512 Mbps × 0.001"
+      },
+      "main_tb_month": {
+        "name": "Main-stream egress per month",
+        "value": 3240,
+        "unit": "TB/mo",
+        "symbolic": "Main-stream egress × 1/8 (bits→bytes) × seconds_per_month × 1/1000 (GB→TB)",
+        "substituted": "10 Gbps × 0.125 × 2,592,000 × 0.001"
+      },
+      "sub_tb_month": {
+        "name": "Sub-stream egress per month",
+        "value": 829.44,
+        "unit": "TB/mo",
+        "symbolic": "Sub-stream egress × 1/8 (bits→bytes) × seconds_per_month × 1/1000 (GB→TB)",
+        "substituted": "2.56 Gbps × 0.125 × 2,592,000 × 0.001"
+      },
+      "relay_nodes": {
+        "name": "Relay nodes",
+        "value": 10,
+        "unit": "nodes",
+        "symbolic": "Concurrent live streams / streams_per_relay",
+        "substituted": "5,000 streams / 500"
+      },
+      "images_per_sec": {
+        "name": "Snapshot upload rate",
+        "value": 83.33333333333333,
+        "unit": "img/s",
+        "symbolic": "devices × enabled_fraction × 1/interval",
+        "substituted": "100,000 × 0.05 × 0.0167 1/s"
+      },
+      "tb_per_day": {
+        "name": "Snapshot ingest per day",
+        "value": 0.72,
+        "unit": "TB/day",
+        "symbolic": "Snapshot upload rate × bytes_per_image × seconds_per_day × 1/bytes_per_TB",
+        "substituted": "83.3 img/s × 100,000 B × 86,400 × 1.00e-12"
+      },
+      "resident_tb": {
+        "name": "Snapshot storage resident",
+        "value": 64.8,
+        "unit": "TB",
+        "symbolic": "Snapshot ingest per day × retention",
+        "substituted": "0.72 TB/day × 90 days"
+      },
+      "main_on_aws": {
+        "name": "Main stream on AWS",
+        "value": 162000,
+        "unit": "USD/mo",
+        "symbolic": "Main-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "3,240 TB/mo × 1,000 × 0.05 USD"
+      },
+      "sub_on_aws": {
+        "name": "Sub stream on AWS",
+        "value": 41472,
+        "unit": "USD/mo",
+        "symbolic": "Sub-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "829.4 TB/mo × 1,000 × 0.05 USD"
+      },
+      "sub_on_baremetal": {
+        "name": "Sub stream on bare metal",
+        "value": 1658.88,
+        "unit": "USD/mo",
+        "symbolic": "Sub-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "829.4 TB/mo × 1,000 × 0.002 USD"
+      },
+      "snapshot_storage": {
+        "name": "Snapshot storage cost",
+        "value": 1620,
+        "unit": "USD/mo",
+        "symbolic": "Snapshot storage resident × GB_per_TB × s3_standard_per_gb_month",
+        "substituted": "64.8 TB × 1,000 × 0.025 USD"
+      }
+    },
+    {
+      "scenario": {
+        "Name": "year3",
+        "Devices": 300000,
+        "VideoConcurrency": 0.05
+      },
+      "message_rate": {
+        "name": "Inbound message rate",
+        "value": 39900,
+        "unit": "msg/s",
+        "symbolic": "Position report rate × non_position_overhead",
+        "substituted": "30,000 msg/s × 1.33"
+      },
+      "location_rate": {
+        "name": "Position report rate",
+        "value": 30000,
+        "unit": "msg/s",
+        "symbolic": "devices / position_interval",
+        "substituted": "300,000 / 10 s"
+      },
+      "rows_per_day": {
+        "name": "Location rows per day",
+        "value": 2592000000,
+        "unit": "rows/day",
+        "symbolic": "Position report rate × seconds_per_day",
+        "substituted": "30,000 msg/s × 86,400"
+      },
+      "rows_per_year": {
+        "name": "Location rows per year",
+        "value": 946080000000,
+        "unit": "rows/yr",
+        "symbolic": "Location rows per day × days_per_year",
+        "substituted": "2,592,000,000 rows/day × 365"
+      },
+      "shards": {
+        "name": "Gateway shards",
+        "value": 24,
+        "unit": "shards",
+        "symbolic": "devices / conns_per_shard",
+        "substituted": "300,000 / 12,500"
+      },
+      "gateway_ram": {
+        "name": "Gateway connection memory",
+        "value": 4.9152000000000005,
+        "unit": "GB",
+        "symbolic": "devices × bytes_per_conn × 1/bytes_per_GB",
+        "substituted": "300,000 × 16,384 B × 1.00e-09"
+      },
+      "clickhouse_tb_per_year": {
+        "name": "ClickHouse growth per year",
+        "value": 11.35296,
+        "unit": "TB/yr",
+        "symbolic": "Location rows per year × compressed_bytes_per_row × 1/bytes_per_TB",
+        "substituted": "946,080,000,000 rows/yr × 12 B × 1.00e-12"
+      },
+      "clickhouse_provision": {
+        "name": "ClickHouse provisioned capacity",
+        "value": 22.70592,
+        "unit": "TB",
+        "symbolic": "ClickHouse growth per year × merge_headroom",
+        "substituted": "11.4 TB/yr × 2"
+      },
+      "kafka_gb_per_day": {
+        "name": "Kafka ingest per day",
+        "value": 466.56,
+        "unit": "GB/day",
+        "symbolic": "Location rows per day × bytes_per_location_event × kafka_replication × 1/bytes_per_GB",
+        "substituted": "2,592,000,000 rows/day × 60 B × 3 × 1.00e-09"
+      },
+      "streams": {
+        "name": "Concurrent live streams",
+        "value": 15000,
+        "unit": "streams",
+        "symbolic": "devices × video_concurrency",
+        "substituted": "300,000 × 0.05"
+      },
+      "main_gbps": {
+        "name": "Main-stream egress",
+        "value": 30,
+        "unit": "Gbps",
+        "symbolic": "Concurrent live streams × main_bitrate × 1/1000",
+        "substituted": "15,000 streams × 2 Mbps × 0.001"
+      },
+      "sub_gbps": {
+        "name": "Sub-stream egress",
+        "value": 7.68,
+        "unit": "Gbps",
+        "symbolic": "Concurrent live streams × sub_bitrate × 1/1000",
+        "substituted": "15,000 streams × 0.512 Mbps × 0.001"
+      },
+      "main_tb_month": {
+        "name": "Main-stream egress per month",
+        "value": 9720,
+        "unit": "TB/mo",
+        "symbolic": "Main-stream egress × 1/8 (bits→bytes) × seconds_per_month × 1/1000 (GB→TB)",
+        "substituted": "30 Gbps × 0.125 × 2,592,000 × 0.001"
+      },
+      "sub_tb_month": {
+        "name": "Sub-stream egress per month",
+        "value": 2488.32,
+        "unit": "TB/mo",
+        "symbolic": "Sub-stream egress × 1/8 (bits→bytes) × seconds_per_month × 1/1000 (GB→TB)",
+        "substituted": "7.68 Gbps × 0.125 × 2,592,000 × 0.001"
+      },
+      "relay_nodes": {
+        "name": "Relay nodes",
+        "value": 30,
+        "unit": "nodes",
+        "symbolic": "Concurrent live streams / streams_per_relay",
+        "substituted": "15,000 streams / 500"
+      },
+      "images_per_sec": {
+        "name": "Snapshot upload rate",
+        "value": 250,
+        "unit": "img/s",
+        "symbolic": "devices × enabled_fraction × 1/interval",
+        "substituted": "300,000 × 0.05 × 0.0167 1/s"
+      },
+      "tb_per_day": {
+        "name": "Snapshot ingest per day",
+        "value": 2.16,
+        "unit": "TB/day",
+        "symbolic": "Snapshot upload rate × bytes_per_image × seconds_per_day × 1/bytes_per_TB",
+        "substituted": "250 img/s × 100,000 B × 86,400 × 1.00e-12"
+      },
+      "resident_tb": {
+        "name": "Snapshot storage resident",
+        "value": 194.4,
+        "unit": "TB",
+        "symbolic": "Snapshot ingest per day × retention",
+        "substituted": "2.16 TB/day × 90 days"
+      },
+      "main_on_aws": {
+        "name": "Main stream on AWS",
+        "value": 486000,
+        "unit": "USD/mo",
+        "symbolic": "Main-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "9,720 TB/mo × 1,000 × 0.05 USD"
+      },
+      "sub_on_aws": {
+        "name": "Sub stream on AWS",
+        "value": 124416,
+        "unit": "USD/mo",
+        "symbolic": "Sub-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "2,488 TB/mo × 1,000 × 0.05 USD"
+      },
+      "sub_on_baremetal": {
+        "name": "Sub stream on bare metal",
+        "value": 4976.64,
+        "unit": "USD/mo",
+        "symbolic": "Sub-stream egress per month × GB_per_TB × price_per_GB",
+        "substituted": "2,488 TB/mo × 1,000 × 0.002 USD"
+      },
+      "snapshot_storage": {
+        "name": "Snapshot storage cost",
+        "value": 4860,
+        "unit": "USD/mo",
+        "symbolic": "Snapshot storage resident × GB_per_TB × s3_standard_per_gb_month",
+        "substituted": "194.4 TB × 1,000 × 0.025 USD"
+      }
+    }
+  ]
+}
