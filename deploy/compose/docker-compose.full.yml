@@ -1,0 +1,87 @@
+# The platform itself, layered on the backing services.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.full.yml up
+#
+# Use this when the images are what is under test — a release candidate, a
+# change to the Dockerfile, or anything about startup ordering and signal
+# handling that only shows up under a container runtime. For everyday work
+# `make dev` plus `jt stack` is faster and gives the same wiring.
+#
+# The gateway is deliberately not behind a load balancer here. Its sessions are
+# long-lived raw TCP, and every interesting failure — connection draining,
+# registry hand-off, a device reconnecting to a different instance — is a
+# property of the gateway, not of what sits in front of it.
+
+name: jt-dev
+
+x-jt: &jt
+  build:
+    context: ../..
+    dockerfile: deploy/docker/Dockerfile
+  image: jt-protocol-server:local
+  restart: unless-stopped
+  environment:
+    TZ: UTC
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+    kafka: {condition: service_healthy}
+    clickhouse: {condition: service_healthy}
+
+services:
+  worker:
+    <<: *jt
+    command:
+      - worker
+      - -brokers=kafka:29092
+      - -clickhouse=clickhouse:9000
+      - -postgres=postgres://jt:jt@postgres:5432/jt?sslmode=disable
+      - -log-format=text
+
+  gateway:
+    <<: *jt
+    command:
+      - gateway
+      - -addr=:7611
+      - -brokers=kafka:29092
+      - -redis=redis:6379
+      - -devices=/var/lib/jt/devices.json
+      - -log-format=text
+    ports: ["7611:7611"]
+    volumes: ["../../var:/var/lib/jt:ro"]
+
+  media:
+    <<: *jt
+    command:
+      - media
+      - -addr=:7800
+      - -whep-addr=:8090
+      - -devices=/var/lib/jt/devices.json
+      - -log-format=text
+    ports:
+      - "7800:7800"
+      - "8090:8090"
+    volumes: ["../../var:/var/lib/jt:ro"]
+
+  api:
+    <<: *jt
+    command:
+      - api
+      - -addr=:8080
+      - -postgres=postgres://jt:jt@postgres:5432/jt?sslmode=disable
+      - -clickhouse=clickhouse:9000
+      - -redis=redis:6379
+      - -log-format=text
+    ports: ["8080:8080"]
+
+  console:
+    <<: *jt
+    depends_on:
+      api: {condition: service_started}
+    command:
+      - console
+      - -addr=:8081
+      - -api=http://api:8080
+      - -media=http://media:8090
+      - -log-format=text
+    ports: ["8081:8081"]

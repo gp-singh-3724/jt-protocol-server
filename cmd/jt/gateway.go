@@ -6,25 +6,35 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
+
+	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/gurpreetsingh/jt-protocol-server/internal/app"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/device"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/events"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/gateway"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/session"
+	"github.com/gurpreetsingh/jt-protocol-server/internal/store/kafka"
+	redisstore "github.com/gurpreetsingh/jt-protocol-server/internal/store/redis"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/wirelog"
 	"github.com/gurpreetsingh/jt-protocol-server/pkg/jtid"
 )
 
 // runGateway wires and runs the JT/T 808 gateway.
 //
-// Storage is in-memory for now: the Redis registry and Kafka publisher slot in
-// behind the same interfaces without the gateway changing, because those
-// interfaces are declared by the consumer.
+// Every backend is optional and the gateway says at startup what it is missing.
+// Without Redis it still serves devices, but its sessions are invisible to the
+// API and no routed command can reach them; without Kafka the telemetry it
+// produces is counted and dropped. Both are legitimate for a protocol bring-up
+// against one device, and neither should be mistaken for a working platform,
+// so each degradation is logged at warn with the consequence spelled out.
 func runGateway(args []string) error {
 	fs := flag.NewFlagSet("gateway", flag.ExitOnError)
 	addr := fs.String("addr", ":7611", "listen address")
 	devicesFile := fs.String("devices", "", "JSON file of provisioned devices; empty accepts none")
+	brokers := fs.String("brokers", "", "comma-separated Kafka seed brokers; empty keeps events in memory")
+	redisAddr := fs.String("redis", "", "Redis address for the session registry and routed commands; empty keeps both local")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
 	logFormat := fs.String("log-format", "json", "json or text")
 	wireSample := fs.Float64("wire-sample", 0.01, "fraction of devices whose frames are recorded")
@@ -35,6 +45,8 @@ func runGateway(args []string) error {
 	}
 
 	log := app.Logger(*logLevel, *logFormat)
+	ctx, stop := app.SignalContext(context.Background())
+	defer stop()
 
 	store := device.NewStore()
 	if *devicesFile != "" {
@@ -50,8 +62,47 @@ func runGateway(args []string) error {
 		return fmt.Errorf("provisioned fleet has colliding media identities: %w", err)
 	}
 
-	registry := session.NewMemory(nil)
-	sink := events.NewMemorySink()
+	// Backends are closed after the sessions and the publisher that use them,
+	// so their steps are collected separately as each one connects.
+	var closeBackends []app.Step
+	// Stopping the command consumer happens before anything else.
+	var stopIntake []app.Step
+
+	var registry gateway.Registry = session.NewMemory(nil)
+	var router *redisstore.Router
+	if *redisAddr != "" {
+		client := goredis.NewUniversalClient(&goredis.UniversalOptions{Addrs: []string{*redisAddr}})
+		if err := client.Ping(ctx).Err(); err != nil {
+			return fmt.Errorf("redis unreachable: %w", err)
+		}
+		registry = redisstore.NewWithClient(client, "")
+		router = redisstore.NewRouter(client, redisstore.RouterOptions{Logger: log})
+		closeBackends = append(closeBackends, app.Step{
+			Name: "close-redis", Do: func(context.Context) error { return client.Close() },
+		})
+		log.Info("session registry connected", "redis", *redisAddr)
+	} else {
+		log.Warn("no --redis given; sessions are visible only to this instance and no routed command can reach it")
+	}
+
+	var sink events.Sink = events.NewMemorySink()
+	if *brokers != "" {
+		seeds := strings.Split(*brokers, ",")
+		ks, err := kafka.NewSink(kafka.DefaultOptions(seeds...))
+		if err != nil {
+			return err
+		}
+		if err := ks.Ping(ctx); err != nil {
+			return fmt.Errorf("kafka unreachable: %w", err)
+		}
+		sink = ks
+		closeBackends = append(closeBackends, app.Step{
+			Name: "close-kafka", Do: ks.Close,
+		})
+		log.Info("event sink connected", "brokers", seeds)
+	} else {
+		log.Warn("no --brokers given; events are produced and discarded, so nothing reaches storage")
+	}
 	publisher := events.NewPublisher(sink, 8192, 4)
 
 	var wire gateway.WireLogger
@@ -80,8 +131,25 @@ func runGateway(args []string) error {
 		return err
 	}
 
-	ctx, stop := app.SignalContext(context.Background())
-	defer stop()
+	// The instance consumes the stream named by the identifier it gave itself.
+	// Nothing hands out these identifiers and nothing needs to know them in
+	// advance: the API finds them in the registry, keyed by device.
+	if router != nil {
+		consumer := router.StartConsumer(ctx, srv.ID(), func(d redisstore.Delivery) {
+			if !srv.Deliver(d.Device, d.CommandID, d.Body) {
+				// The registry said this instance held the socket and it does
+				// not, so the device moved between the lookup and the routing.
+				// The issuing dispatcher times the command out and the operator
+				// retries; this line is how that gets explained afterwards.
+				log.Warn("routed command has no local session",
+					"command", d.CommandID, "gateway", srv.ID())
+			}
+		})
+		stopIntake = append(stopIntake, app.Step{
+			Name: "stop-command-consumer", Do: consumer.Stop,
+		})
+		log.Info("command routing connected", "gateway", srv.ID())
+	}
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ctx) }()
@@ -95,10 +163,13 @@ func runGateway(args []string) error {
 		log.Info("shutdown signal received")
 	}
 
-	// Order matters: stop accepting and drain sessions first, then flush the
-	// publisher. Flushing first would lose everything the draining sessions
-	// produced on their way out.
-	return app.Shutdown(ctx, log, cfg.ShutdownTimeout,
+	// Order matters. Stop accepting commands first, so nothing new arrives for
+	// sockets that are about to close. Then drain sessions, then flush the
+	// publisher: flushing first would lose everything the draining sessions
+	// produced on their way out. The backends close last, because every step
+	// above still needs them.
+	steps := append([]app.Step{}, stopIntake...)
+	steps = append(steps,
 		app.Step{Name: "drain-sessions", Do: srv.Drain},
 		app.Step{Name: "flush-publisher", Do: func(context.Context) error {
 			err := publisher.Close()
@@ -113,6 +184,9 @@ func runGateway(args []string) error {
 			return wireFile.Close()
 		}},
 	)
+	steps = append(steps, closeBackends...)
+
+	return app.Shutdown(ctx, log, cfg.ShutdownTimeout, steps...)
 }
 
 // provisionedDevice mirrors one entry in the devices file.

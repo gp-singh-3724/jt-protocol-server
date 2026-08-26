@@ -10,3 +10,6 @@ bin/
 
 # Local stack state
 deploy/compose/.data/
+
+# Local stack scratch: provisioning, wire logs, snapshots.
+var/

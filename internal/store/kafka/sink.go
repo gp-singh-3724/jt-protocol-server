@@ -118,10 +118,15 @@ func (s *Sink) Ping(ctx context.Context) error { return s.client.Ping(ctx) }
 // Close flushes buffered records and shuts the producer down.
 //
 // This must complete before the process exits, or every deploy silently loses
-// whatever was accepted but not yet sent.
-func (s *Sink) Close() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+// whatever was accepted but not yet sent. The flush runs under the caller's
+// context so it shares the process shutdown budget rather than holding a
+// terminating process open past it; a context with no deadline gets one.
+func (s *Sink) Close(ctx context.Context) error {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	if err := s.client.Flush(ctx); err != nil {
 		s.client.Close()
 		return fmt.Errorf("kafka: flush on close: %w", err)

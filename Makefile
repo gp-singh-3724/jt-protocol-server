@@ -59,15 +59,60 @@ check: lint test capacity
 tidy:
 	@go mod tidy
 
-# Local-stack targets arrive with the components they drive. They are declared
-# here so the entry point stays discoverable, and they fail loudly rather than
-# silently doing nothing.
-dev run demo sim:
-	@echo "make $@: not implemented yet — arrives in phase 2 with the gateway and simulator."
-	@exit 1
+# ── Local stack ──────────────────────────────────────────────────────────────
+#
+# `make dev` starts the backing services in containers; `make run` runs the Go
+# components natively against them. Splitting it that way keeps the edit-run
+# loop at the speed of `go build` rather than the speed of an image rebuild.
+
+COMPOSE_DIR := deploy/compose
+COMPOSE     := $(COMPOSE_DIR)/docker-compose.yml
+COMPOSE_FULL:= $(COMPOSE_DIR)/docker-compose.full.yml
+FLEET       ?= 50
+
+# Whichever runtime is installed. Failing here with the reason beats failing
+# ten lines later with "command not found".
+CTR := $(shell command -v docker 2>/dev/null || command -v podman 2>/dev/null)
+compose = $(if $(CTR),$(CTR) compose,$(error no container runtime found: install Docker Desktop, Podman, OrbStack or Colima))
+
+## dev: start the backing services (Postgres, Redis, Kafka, ClickHouse, MinIO)
+dev:
+	@$(call compose) -f $(COMPOSE) up -d --wait
+	@echo "backing services ready. next: make run  (or make demo)"
+
+## dev-down: stop the backing services, keeping their data
+dev-down:
+	@$(call compose) -f $(COMPOSE) down
+
+## dev-reset: stop the backing services and delete every volume
+dev-reset:
+	@$(call compose) -f $(COMPOSE) down -v
+	@rm -rf var/
+
+## dev-logs: follow the backing services' logs
+dev-logs:
+	@$(call compose) -f $(COMPOSE) logs -f
+
+## run: run every component locally against make dev's services
+run: build
+	@$(BIN) stack
+
+## demo: run the platform with a simulated fleet (FLEET=50)
+demo: build
+	@$(BIN) stack -fleet $(FLEET)
+
+## sim: drive a simulated fleet against an already-running gateway (FLEET=50)
+sim: build
+	@$(BIN) sim -addr 127.0.0.1:7611 -devices $(FLEET) -duration 60s
+
+## images: build the container image and run the whole platform in containers
+images:
+	@$(call compose) -f $(COMPOSE) -f $(COMPOSE_FULL) up -d --build --wait
+	@echo "platform running in containers. console: http://127.0.0.1:8081"
 
 ## clean: remove build artefacts
 clean:
 	@rm -rf bin/
 
-.PHONY: help build gen capacity test test-one test-int fuzz bench lint fmt check tidy clean
+.PHONY: help build gen capacity test test-one test-int fuzz bench lint fmt check tidy clean \
+	dev dev-down dev-reset dev-logs run demo sim images load soak

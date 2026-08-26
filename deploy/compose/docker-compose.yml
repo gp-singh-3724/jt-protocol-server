@@ -1,0 +1,166 @@
+# Backing services for local development.
+#
+# This file holds only the things the platform depends on, not the platform
+# itself. The Go components run natively via `jt stack`, because a solo
+# developer edits Go far more often than infrastructure and rebuilding an image
+# on every change is a tax paid all day. `docker-compose.full.yml` layers the
+# built components on top when the images themselves are what is under test.
+#
+# Sizes here are laptop sizes. Nothing in this file is a production
+# configuration: there are no replicas, no authentication worth the name, and
+# every volume is disposable.
+
+name: jt-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: jt
+      POSTGRES_PASSWORD: jt
+      POSTGRES_DB: jt
+      # Local disks are not worth an fsync per commit, and losing a dev
+      # database costs one `make dev-reset`.
+      PGOPTIONS: -c synchronous_commit=off
+    command: >
+      postgres -c max_connections=200 -c shared_buffers=256MB
+    ports: ["5432:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jt -d jt"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    # No persistence: the registry is rebuilt by devices reconnecting, and the
+    # command streams are meaningless across a restart anyway.
+    command: >
+      redis-server --save "" --appendonly no
+      --maxmemory 512mb --maxmemory-policy noeviction
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://:29092,CONTROLLER://:9093,EXTERNAL://:9092
+      # Two listeners because the same broker is reached two ways: containers
+      # resolve `kafka`, and `jt stack` on the host resolves 127.0.0.1. A single
+      # advertised listener breaks whichever side it was not written for.
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://127.0.0.1:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      # Zero, so a single-node broker does not sit out the default 3-second
+      # rebalance delay every time the worker restarts.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      # Topics are created deliberately by kafka-init below. Auto-creation
+      # would silently give a topic one partition, which caps the worker at one
+      # consumer and hides the ordering constraint that partitioning exists to
+      # express.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: "24"
+      CLUSTER_ID: jt-local-cluster-00001
+    ports: ["9092:9092"]
+    volumes: ["kafka:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+
+  # Partition counts mirror docs/03-capacity: telemetry is the high-volume
+  # topic and gets the most, lifecycle is low-volume and ordered per device.
+  # Keys are canonical device identities, so partition count is the ceiling on
+  # worker parallelism and changing it later reshuffles every key.
+  kafka-init:
+    image: apache/kafka:3.9.0
+    depends_on:
+      kafka: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      '
+      set -e;
+      create() {
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092
+          --create --if-not-exists --topic "$$1" --partitions "$$2" --replication-factor 1;
+      };
+      create jt.telemetry.location.v1 12;
+      create jt.alarm.event.v1 6;
+      create jt.device.lifecycle.v1 6;
+      create jt.media.upload.v1 3;
+      create jt.device.passthrough.v1 3;
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list;
+      '
+    restart: "no"
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    environment:
+      CLICKHOUSE_DB: jt
+      CLICKHOUSE_USER: jt
+      CLICKHOUSE_PASSWORD: jt
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "9000:9000"   # native protocol, which is what the worker and API use
+      - "8123:8123"   # HTTP, for poking at it with curl
+    volumes:
+      - "clickhouse:/var/lib/clickhouse"
+      - "./clickhouse/laptop.xml:/etc/clickhouse-server/config.d/laptop.xml:ro"
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping | grep -q Ok"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  minio:
+    image: minio/minio:RELEASE.2024-09-13T20-26-02Z
+    command: server /data --console-address ":9011"
+    environment:
+      MINIO_ROOT_USER: jtminio
+      MINIO_ROOT_PASSWORD: jtminio123
+    ports:
+      - "9010:9000"   # S3 API; 9000 belongs to ClickHouse here
+      - "9011:9011"   # web console
+    volumes: ["minio:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "mc ready local || exit 1"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  minio-init:
+    image: minio/mc:RELEASE.2024-09-16T17-43-14Z
+    depends_on:
+      minio: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      '
+      mc alias set local http://minio:9000 jtminio jtminio123;
+      mc mb --ignore-existing local/jt-snapshots;
+      mc mb --ignore-existing local/jt-attachments;
+      mc mb --ignore-existing local/jt-wirelogs;
+      mc ls local;
+      '
+    restart: "no"
+
+volumes:
+  postgres:
+  kafka:
+  clickhouse:
+  minio:

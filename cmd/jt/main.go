@@ -27,6 +27,7 @@ var components = []struct {
 	{"api", "", "REST and event-stream surface for the console"},
 	{"console", "", "operator UI: fleet map, device detail, wire tap"},
 	{"smsgw", "library only", "dispatch SMS commands via the carrier API"},
+	{"stack", "", "run every component locally against make dev's backing services"},
 }
 
 func main() {
@@ -56,6 +57,8 @@ func main() {
 		fail(runAPI(os.Args[2:]))
 	case "console":
 		fail(runConsole(os.Args[2:]))
+	case "stack":
+		fail(runStack(os.Args[2:]))
 	default:
 		for _, c := range components {
 			if c.name == cmd {

@@ -1,0 +1,17 @@
+<clickhouse>
+    <!-- ClickHouse assumes a server. On a laptop its defaults will happily take
+         most of the machine and make everything else unusable, so the caps here
+         are deliberately small. None of this belongs in a deployed
+         configuration: see docs/03-capacity for the sizing that does. -->
+    <max_server_memory_usage_to_ram_ratio>0.3</max_server_memory_usage_to_ram_ratio>
+    <mark_cache_size>268435456</mark_cache_size>
+    <logger>
+        <level>warning</level>
+    </logger>
+    <profiles>
+        <default>
+            <max_threads>4</max_threads>
+            <max_memory_usage>2000000000</max_memory_usage>
+        </default>
+    </profiles>
+</clickhouse>
