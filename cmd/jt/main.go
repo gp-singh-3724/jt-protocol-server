@@ -26,8 +26,9 @@ var components = []struct {
 	{"worker", "", "consume events into ClickHouse and Postgres"},
 	{"api", "", "REST and event-stream surface for the console"},
 	{"console", "", "operator UI: fleet map, device detail, wire tap"},
-	{"smsgw", "library only", "dispatch SMS commands via the carrier API"},
+	{"smsgw", "renders only; no carrier", "render out-of-band SMS commands for a device"},
 	{"stack", "", "run every component locally against make dev's backing services"},
+	{"loadtest", "", "drive load at a gateway and judge the result against numeric criteria"},
 }
 
 func main() {
@@ -59,6 +60,10 @@ func main() {
 		fail(runConsole(os.Args[2:]))
 	case "stack":
 		fail(runStack(os.Args[2:]))
+	case "loadtest":
+		fail(runLoadTest(os.Args[2:]))
+	case "smsgw":
+		fail(runSMSGateway(os.Args[2:]))
 	default:
 		for _, c := range components {
 			if c.name == cmd {

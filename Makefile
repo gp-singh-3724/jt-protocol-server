@@ -69,6 +69,7 @@ COMPOSE_DIR := deploy/compose
 COMPOSE     := $(COMPOSE_DIR)/docker-compose.yml
 COMPOSE_FULL:= $(COMPOSE_DIR)/docker-compose.full.yml
 FLEET       ?= 50
+SCENARIO    ?= smoke
 
 # Whichever runtime is installed. Failing here with the reason beats failing
 # ten lines later with "command not found".
@@ -104,6 +105,14 @@ demo: build
 ## sim: drive a simulated fleet against an already-running gateway (FLEET=50)
 sim: build
 	@$(BIN) sim -addr 127.0.0.1:7611 -devices $(FLEET) -duration 60s
+
+## load: run a load scenario (SCENARIO=smoke|load|soak|ramp)
+load: build
+	@scripts/load.sh $(SCENARIO)
+
+## e2e: drive a fleet through the whole platform and assert the data arrives
+e2e: build
+	@scripts/e2e-smoke.sh
 
 ## images: build the container image and run the whole platform in containers
 images:

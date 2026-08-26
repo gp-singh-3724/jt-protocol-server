@@ -51,10 +51,21 @@ gateway:
     source: "Chosen so that losing one shard reconnects <15% of the fleet"
     confidence: medium
   bytes_per_conn:
-    value: 16384
+    value: 33318
     unit: bytes
-    source: "Two goroutine stacks plus a 4KB reader and a bounded write channel. NOT YET MEASURED — remeasure after the first load run and correct this."
-    confidence: low
+    source: >-
+      MEASURED, 2026-08-27: `jt loadtest -devices 5000 -ramp 400 -duration 45s`
+      against one gateway, peak 158.9 MiB of process memory over 5,000 live
+      sessions. Live heap alone was 17,145 B/conn, which is within 5% of the
+      16,384 B this line previously estimated; the number used for sizing is
+      the larger one, because a container is sized by what the process takes
+      from the operating system, not by what is reachable inside it. Three
+      goroutines per connection, exactly as designed.
+      Two reasons to treat this as a floor rather than an answer: it was
+      measured on darwin/arm64 with the Kafka sink and Redis registry absent,
+      and at 5,000 connections rather than the 12,500 a shard is sized for.
+      Both push the real figure up. Remeasure on the deployment platform.
+    confidence: medium
 
 events:
   bytes_per_location_event:

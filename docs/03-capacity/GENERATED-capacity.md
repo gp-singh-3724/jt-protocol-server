@@ -50,8 +50,8 @@ Gateway shards
 
 Gateway connection memory
   = devices × bytes_per_conn × 1/bytes_per_GB
-  = 1,000 × 16,384 B × 1.00e-09
-  = 0.0164 GB
+  = 1,000 × 33,318 B × 1.00e-09
+  = 0.0333 GB
 
 ```
 
@@ -164,8 +164,8 @@ Gateway shards
 
 Gateway connection memory
   = devices × bytes_per_conn × 1/bytes_per_GB
-  = 25,000 × 16,384 B × 1.00e-09
-  = 0.4096 GB
+  = 25,000 × 33,318 B × 1.00e-09
+  = 0.833 GB
 
 ```
 
@@ -278,8 +278,8 @@ Gateway shards
 
 Gateway connection memory
   = devices × bytes_per_conn × 1/bytes_per_GB
-  = 100,000 × 16,384 B × 1.00e-09
-  = 1.64 GB
+  = 100,000 × 33,318 B × 1.00e-09
+  = 3.33 GB
 
 ```
 
@@ -392,8 +392,8 @@ Gateway shards
 
 Gateway connection memory
   = devices × bytes_per_conn × 1/bytes_per_GB
-  = 300,000 × 16,384 B × 1.00e-09
-  = 4.92 GB
+  = 300,000 × 33,318 B × 1.00e-09
+  = 10 GB
 
 ```
 
@@ -478,11 +478,11 @@ Low-confidence inputs are the ones to attack first when reality diverges.
 
 | Input | Value | Confidence | Source |
 |---|---|---|---|
-| `gateway.bytes_per_conn` | 16,384 bytes | low | Two goroutine stacks plus a 4KB reader and a bounded write channel. NOT YET MEASURED — remeasure after the first load run and correct this. |
 | `media.streams_per_relay` | 500 streams | low | Transmux-only relay, ~1 Gbps per node. NOT YET MEASURED — establish in load scenario S6. |
 | `snapshots.enabled_fraction` | 0.05 ratio | low | Periodic capture is opt-in per tenant; this is the assumed steady-state adoption |
 | `prices.baremetal_egress_per_gb` | 0.002 USD/GB | low | Indian colo / unmetered port amortised. Verify against a real quote — unmetered vs 95th-percentile billing is most of the gap. |
 | `gateway.conns_per_shard` | 12,500 connections | medium | Chosen so that losing one shard reconnects <15% of the fleet |
+| `gateway.bytes_per_conn` | 33,318 bytes | medium | MEASURED, 2026-08-27: `jt loadtest -devices 5000 -ramp 400 -duration 45s` against one gateway, peak 158.9 MiB of process memory over 5,000 live sessions. Live heap alone was 17,145 B/conn, which is within 5% of the 16,384 B this line previously estimated; the number used for sizing is the larger one, because a container is sized by what the process takes from the operating system, not by what is reachable inside it. Three goroutines per connection, exactly as designed. Two reasons to treat this as a floor rather than an answer: it was measured on darwin/arm64 with the Kafka sink and Redis registry absent, and at 5,000 connections rather than the 12,500 a shard is sized for. Both push the real figure up. Remeasure on the deployment platform. |
 | `events.bytes_per_location_event` | 60 bytes | medium | Protobuf-encoded LocationReport with EventHeader |
 | `telemetry_store.compressed_bytes_per_row` | 12 bytes | medium | ClickHouse after ~10x compression; coordinates and timestamps compress far better than the blended figure suggests |
 | `snapshots.interval` | 60 s | medium | Conservative default. The PDFs allow 5s, which at fleet scale is 86 TB/day — hence admission control. |

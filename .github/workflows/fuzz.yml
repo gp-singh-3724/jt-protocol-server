@@ -1,0 +1,83 @@
+# Long fuzz runs, nightly.
+#
+# The short runs in ci.yml prove the targets still build and that a change did
+# not break something immediately. Finding a real crasher in a binary protocol
+# parser takes minutes to hours, which is not a thing to make someone wait for
+# on a pull request.
+
+name: fuzz
+
+on:
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'Minutes per target'
+        required: false
+        default: '10'
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      # Every target runs even when one of them finds a crasher. A parser bug
+      # in the frame layer says nothing about whether the TLV layer also has
+      # one, and a night is a night.
+      fail-fast: false
+      matrix:
+        include:
+          - target: FuzzUnescape
+            pkg: ./pkg/jt808
+          - target: FuzzFramer
+            pkg: ./pkg/jt808
+          - target: FuzzDecodeFrame
+            pkg: ./pkg/jt808
+          - target: FuzzDecodeMessage
+            pkg: ./pkg/jt808
+          - target: FuzzReassembler
+            pkg: ./pkg/jt808
+          - target: FuzzDecodePacket
+            pkg: ./pkg/jt1078
+          - target: FuzzDecodeAlarms
+            pkg: ./pkg/jtsatl
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.6'
+          cache: true
+
+      # Go's fuzzer keeps its corpus in the build cache, so restoring it lets
+      # tonight's run start from what previous nights already found interesting
+      # rather than rediscovering the frame delimiter every time.
+      - name: restore the fuzz corpus
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/go-build/fuzz
+          key: fuzz-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: |
+            fuzz-${{ matrix.target }}-
+
+      - name: fuzz ${{ matrix.target }}
+        run: |
+          minutes="${{ github.event.inputs.minutes || '10' }}"
+          go test -run '^$' -fuzz '^${{ matrix.target }}$' \
+            -fuzztime "${minutes}m" ${{ matrix.pkg }}
+
+      # A crasher is a permanent test case, not a log line. It goes into
+      # testdata as a seed so the bug can never come back unnoticed.
+      - name: keep the crasher
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crasher-${{ matrix.target }}
+          path: |
+            ${{ matrix.pkg }}/testdata/fuzz/${{ matrix.target }}/**
+            ~/.cache/go-build/fuzz/**
+          if-no-files-found: warn

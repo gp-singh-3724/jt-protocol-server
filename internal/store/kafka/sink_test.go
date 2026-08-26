@@ -172,7 +172,7 @@ func TestPerDeviceOrderingIsPreserved(t *testing.T) {
 	}
 }
 
-// TestRefusesEventWithoutPartitionKey pins invariant 4. Publishing without a
+// TestRefusesEventWithoutPartitionKey pins invariant 9. Publishing without a
 // key would scatter one device's events across partitions and silently break
 // ordering, which is far worse than a refusal.
 func TestRefusesEventWithoutPartitionKey(t *testing.T) {

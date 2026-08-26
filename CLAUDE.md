@@ -45,6 +45,10 @@ Always use `make` targets. Do not invent `go` invocations.
 
 ## Architectural invariants — NEVER violate
 
+This is the working summary. `docs/01-architecture/invariants.md` is the
+canonical list and its numbering is the one code comments cite — they are not
+the same numbers.
+
 1. **`pkg/` is pure.** No I/O, no `context`, no logging, no `internal/` imports. Enforced by depguard; a violation fails the build.
 2. **Exactly one goroutine writes to a `net.Conn`.** All writes go through that connection's write channel. Concurrent writes interleave frames and corrupt the stream.
 3. **No unbounded channels, queues, maps or buffers anywhere.** Every queue has a limit and an explicit drop-or-block policy.

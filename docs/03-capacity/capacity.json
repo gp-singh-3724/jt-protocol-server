@@ -48,10 +48,10 @@
       },
       "gateway_ram": {
         "name": "Gateway connection memory",
-        "value": 0.016384000000000003,
+        "value": 0.033318,
         "unit": "GB",
         "symbolic": "devices × bytes_per_conn × 1/bytes_per_GB",
-        "substituted": "1,000 × 16,384 B × 1.00e-09"
+        "substituted": "1,000 × 33,318 B × 1.00e-09"
       },
       "clickhouse_tb_per_year": {
         "name": "ClickHouse growth per year",
@@ -209,10 +209,10 @@
       },
       "gateway_ram": {
         "name": "Gateway connection memory",
-        "value": 0.4096,
+        "value": 0.8329500000000001,
         "unit": "GB",
         "symbolic": "devices × bytes_per_conn × 1/bytes_per_GB",
-        "substituted": "25,000 × 16,384 B × 1.00e-09"
+        "substituted": "25,000 × 33,318 B × 1.00e-09"
       },
       "clickhouse_tb_per_year": {
         "name": "ClickHouse growth per year",
@@ -370,10 +370,10 @@
       },
       "gateway_ram": {
         "name": "Gateway connection memory",
-        "value": 1.6384,
+        "value": 3.3318000000000003,
         "unit": "GB",
         "symbolic": "devices × bytes_per_conn × 1/bytes_per_GB",
-        "substituted": "100,000 × 16,384 B × 1.00e-09"
+        "substituted": "100,000 × 33,318 B × 1.00e-09"
       },
       "clickhouse_tb_per_year": {
         "name": "ClickHouse growth per year",
@@ -531,10 +531,10 @@
       },
       "gateway_ram": {
         "name": "Gateway connection memory",
-        "value": 4.9152000000000005,
+        "value": 9.9954,
         "unit": "GB",
         "symbolic": "devices × bytes_per_conn × 1/bytes_per_GB",
-        "substituted": "300,000 × 16,384 B × 1.00e-09"
+        "substituted": "300,000 × 33,318 B × 1.00e-09"
       },
       "clickhouse_tb_per_year": {
         "name": "ClickHouse growth per year",

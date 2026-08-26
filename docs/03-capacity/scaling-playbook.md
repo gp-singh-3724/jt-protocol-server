@@ -46,7 +46,7 @@ Four inputs are estimates rather than measurements, and every projection above r
 
 | Input | Why it matters |
 |---|---|
-| `gateway.bytes_per_conn` | Multiplies by 100,000. Measure in the first load run. |
+| `gateway.bytes_per_conn` | Multiplies by 100,000. **Measured 2026-08-27**: 33.3 KiB of process memory per connection at 5,000 connections. See [load testing](../05-development/load-testing.md). Remeasure on the deployment platform, with the Kafka sink and Redis registry present. |
 | `media.streams_per_relay` | Decides node count and therefore the relocation threshold. |
 | `snapshots.enabled_fraction` | The difference between 0.7 and 86 TB a day. |
 | `prices.baremetal_egress_per_gb` | Unmetered versus 95th-percentile billing is most of the saving. Get a quote. |

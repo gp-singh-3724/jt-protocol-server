@@ -14,7 +14,10 @@ Start here. This index is organised by **task**, not by topic — find what you 
 | **Touching video** | [`02-protocol/jt1078/device-identity.md`](02-protocol/jt1078/device-identity.md) → [`01-architecture/components/media-relay.md`](01-architecture/components/media-relay.md) → [`03-capacity/egress-economics.md`](03-capacity/egress-economics.md) |
 | **Asking "will this scale / what will it cost"** | [`03-capacity/GENERATED-capacity.md`](03-capacity/GENERATED-capacity.md) → [`03-capacity/GENERATED-cost.md`](03-capacity/GENERATED-cost.md) → [`03-capacity/scaling-playbook.md`](03-capacity/scaling-playbook.md) |
 | **Wondering why something is the way it is** | [`adr/`](adr/) — grep for the topic |
-| **On call** | [`04-operations/runbooks/`](04-operations/runbooks/) |
+| **Running it locally** | [`05-development/local-stack.md`](05-development/local-stack.md) |
+| **Load or soak testing** | [`05-development/load-testing.md`](05-development/load-testing.md) → [`03-capacity/scaling-playbook.md`](03-capacity/scaling-playbook.md) |
+| **Deploying it** | [`04-operations/health-and-readiness.md`](04-operations/health-and-readiness.md) → [`04-operations/security.md`](04-operations/security.md) |
+| **On call** | [`04-operations/runbooks/`](04-operations/runbooks/) → [`04-operations/health-and-readiness.md`](04-operations/health-and-readiness.md) |
 
 ## Rules for these documents
 

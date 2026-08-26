@@ -26,7 +26,7 @@ import (
 // queue behind the work that made you ask.
 //
 // Nothing here is authenticated, so the listener belongs on a private
-// interface. It exposes no device identifiers: invariant 10 holds here as it
+// interface. It exposes no device identifiers: invariant 13 holds here as it
 // does in the metrics store, and the counters below are aggregates by message
 // identifier and failure reason, never by device.
 type Admin struct {
