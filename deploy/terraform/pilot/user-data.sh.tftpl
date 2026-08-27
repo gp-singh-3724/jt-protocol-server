@@ -33,11 +33,37 @@ COMPOSE
 cat > /usr/local/bin/jt-render-compose <<'RENDER'
 #!/bin/bash
 set -euo pipefail
-JT_POSTGRES_DSN=$(aws ssm get-parameter --region ${region}   --name /jt/${env}/postgres_dsn --with-decryption   --query 'Parameter.Value' --output text)
-JT_CH_PASSWORD=$(aws ssm get-parameter --region ${region}   --name /jt/${env}/clickhouse_password --with-decryption   --query 'Parameter.Value' --output text)
+
+# Retried, because a boot-time read can lose a race the dependency graph does
+# not cover — IAM propagation, or a parameter written moments later. Failing
+# here leaves the platform with no compose file at all, so it is worth waiting.
+fetch() {
+  local name="$1" i
+  for i in $(seq 12); do
+    if aws ssm get-parameter --region ${region} --name "$name" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null; then
+      return 0
+    fi
+    sleep 5
+  done
+  echo "could not read $name after a minute" >&2
+  return 1
+}
+
+JT_POSTGRES_DSN=$(fetch /jt/${env}/postgres_dsn)
+JT_CH_PASSWORD=$(fetch /jt/${env}/clickhouse_password)
 export JT_POSTGRES_DSN JT_CH_PASSWORD
+
 # Only the two placeholders, so nothing else in the file is expanded by accident.
-envsubst '$JT_POSTGRES_DSN $JT_CH_PASSWORD'   < /opt/jt/docker-compose.template.yml > /opt/jt/docker-compose.yml
+envsubst '$JT_POSTGRES_DSN $JT_CH_PASSWORD' < /opt/jt/docker-compose.template.yml > /opt/jt/docker-compose.yml.new
+
+# Rendered to a temporary file and moved into place, so a failure part-way
+# through cannot leave the platform starting from a truncated compose file, and
+# a substitution that silently did nothing cannot ship placeholder passwords.
+if grep -q 'JT_POSTGRES_DSN\|JT_CH_PASSWORD' /opt/jt/docker-compose.yml.new; then
+  echo "placeholders survived substitution; refusing to install" >&2
+  exit 1
+fi
+mv /opt/jt/docker-compose.yml.new /opt/jt/docker-compose.yml
 chmod 640 /opt/jt/docker-compose.yml
 RENDER
 chmod 755 /usr/local/bin/jt-render-compose

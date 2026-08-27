@@ -122,6 +122,16 @@ resource "aws_instance" "platform" {
 
   user_data_replace_on_change = false
 
+  # The instance reads these at boot, and nothing in user-data references the
+  # resources — user-data names the parameters by path, so Terraform sees no
+  # edge and is free to build the instance first. It did: the postgres DSN
+  # depends on RDS and lands minutes later, so the instance booted, called
+  # GetParameter, and cloud-init failed with ParameterNotFound.
+  depends_on = [
+    aws_ssm_parameter.postgres_dsn,
+    aws_ssm_parameter.clickhouse_password,
+  ]
+
   tags = { Name = "jt-${var.env}-platform" }
 }
 
