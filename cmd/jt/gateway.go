@@ -101,7 +101,13 @@ func runGateway(args []string) error {
 
 	var registry gateway.Registry = session.NewMemory(nil)
 	var router *redisstore.Router
+	var results *redisstore.Results
 	var announcer gateway.AttachmentAnnouncer
+	// issuers remembers which instance is waiting on each routed command, so
+	// the outcome goes back to it. Bounded by the commands actually in flight
+	// on this gateway, and every entry is removed when its command settles.
+	issuers := newIssuerTable(maxTrackedIssuers)
+	var commandSink gateway.CommandSink
 	if *redisAddr != "" {
 		client := goredis.NewUniversalClient(&goredis.UniversalOptions{Addrs: []string{*redisAddr}})
 		if err := client.Ping(ctx).Err(); err != nil {
@@ -109,6 +115,11 @@ func runGateway(args []string) error {
 		}
 		registry = redisstore.NewWithClient(client, "")
 		router = redisstore.NewRouter(client, redisstore.RouterOptions{Logger: log})
+		results = redisstore.NewResults(client, redisstore.ResultOptions{})
+		// Outcomes go back to whichever instance issued the command. Without
+		// this the terminal executes it and the issuer waits out its deadline,
+		// reporting a timeout for something that worked.
+		commandSink = results.NewSender(issuers.get)
 		// Attachment manifests announced here are read by whichever attachment
 		// server the terminal is sent to, which is a different process.
 		announcer = redisstore.NewManifests(client, redisstore.ManifestOptions{})
@@ -161,6 +172,7 @@ func runGateway(args []string) error {
 		Publisher:   publisher,
 		WireLog:     wire,
 		Announcer:   announcer,
+		Commands:    commandSink,
 		Logger:      log,
 	})
 	if err != nil {
@@ -172,6 +184,7 @@ func runGateway(args []string) error {
 	// advance: the API finds them in the registry, keyed by device.
 	if router != nil {
 		consumer := router.StartConsumer(ctx, srv.ID(), func(d redisstore.Delivery) {
+			issuers.put(d.CommandID, d.Issuer)
 			if !srv.Deliver(d.Device, d.CommandID, d.Body) {
 				// The registry said this instance held the socket and it does
 				// not, so the device moved between the lookup and the routing.

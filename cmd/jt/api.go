@@ -12,6 +12,7 @@ import (
 
 	"github.com/gurpreetsingh/jt-protocol-server/internal/app"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/command"
+	"github.com/gurpreetsingh/jt-protocol-server/internal/gateway"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/httpapi"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/ch"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/pg"
@@ -98,10 +99,40 @@ func runAPI(args []string) error {
 
 		// The API holds no connections, so it has no local delivery path: every
 		// command it issues is routed to whichever gateway instance does.
+		// This instance's identity, stamped on every command it routes so the
+		// gateway that executes it knows where to send the outcome.
+		issuer := "api-" + instanceSuffix()
+		router = router.Issuer(issuer)
+
 		dispatcher := command.New(command.Config{Timeout: *commandTimeout}, command.Options{
 			Locator: registry, Router: router, Logger: log,
 			GatewayID: "api", // never matches a gateway, so delivery always routes
 		})
+
+		// Outcomes come back on a stream addressed to this instance. Without
+		// consuming it every command reports a timeout, including the ones the
+		// terminal carried out.
+		results := redisstore.NewResults(client, redisstore.ResultOptions{})
+		resultsCtx, stopResults := context.WithCancel(ctx)
+		resultsDone := make(chan struct{})
+		go func() {
+			defer close(resultsDone)
+			_ = results.Consume(resultsCtx, issuer, func(sent gateway.CommandSent, done gateway.CommandResult, complete bool) {
+				if complete {
+					dispatcher.Complete(resultsCtx, done)
+					return
+				}
+				dispatcher.Sent(resultsCtx, sent)
+			})
+		}()
+		shutdownSteps = append(shutdownSteps, app.Step{
+			Name: "stop-command-results", Do: func(shutdownCtx context.Context) error {
+				stopResults()
+				<-resultsDone
+				return results.Cleanup(shutdownCtx, issuer)
+			},
+		})
+		log.Info("command results connected", "issuer", issuer)
 		opts.Commands = dispatcher
 		shutdownSteps = append(shutdownSteps,
 			app.Step{Name: "close-dispatcher", Do: func(context.Context) error { return dispatcher.Close() }},

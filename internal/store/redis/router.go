@@ -38,6 +38,8 @@ type Router struct {
 	// maxLen trims each stream. A command older than a few thousand entries is
 	// long past its timeout, so retaining it would only cost memory.
 	maxLen int64
+	// issuer is this instance's identity, stamped on every routed command.
+	issuer string
 	// blockFor bounds one read. Shorter means faster shutdown; longer means
 	// fewer round trips on an idle instance.
 	blockFor time.Duration
@@ -84,7 +86,16 @@ type routed struct {
 	MsgID     uint16 `json:"msg_id"`
 	Body      []byte `json:"body"`
 	IssuedAt  int64  `json:"issued_at"`
+	// Issuer names the instance waiting on this command, so the gateway that
+	// executes it knows where to send the outcome. Empty means nobody is
+	// waiting over the wire.
+	Issuer string `json:"issuer,omitempty"`
 }
+
+// Issuer stamps this instance's identity on every command it routes, so the
+// gateway that executes one knows where to send the outcome. Set once at
+// construction; results are broadcast to nobody without it.
+func (r *Router) Issuer(id string) *Router { r.issuer = id; return r }
 
 // Route implements command.Router.
 func (r *Router) Route(ctx context.Context, gatewayID string, cmd *command.Command) error {
@@ -105,6 +116,7 @@ func (r *Router) Route(ctx context.Context, gatewayID string, cmd *command.Comma
 		MsgID:     uint16(cmd.MsgID),
 		Body:      body,
 		IssuedAt:  cmd.IssuedAt.UnixMilli(),
+		Issuer:    r.issuer,
 	})
 	if err != nil {
 		return fmt.Errorf("redis: encode routed command: %w", err)
@@ -126,6 +138,8 @@ type Delivery struct {
 	CommandID string
 	Device    jtid.CanonicalID
 	Body      jt808.Body
+	// Issuer is the instance waiting on this command's outcome.
+	Issuer string
 }
 
 // Consume reads commands addressed to this instance until ctx is cancelled.
@@ -215,6 +229,7 @@ func decodeDelivery(msg goredis.XMessage) (Delivery, error) {
 		CommandID: rc.CommandID,
 		Device:    jtid.CanonicalID(rc.Device),
 		Body:      body,
+		Issuer:    rc.Issuer,
 	}, nil
 }
 

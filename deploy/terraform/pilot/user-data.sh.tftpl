@@ -22,16 +22,18 @@ SYSCTL
 sysctl --system
 
 mkdir -p /opt/jt/var
-# The image is distroless nonroot, so the container writes as UID 65532. A
-# bind mount owned by ec2-user is not writable by it, and the gateway exits
-# on a wire log it cannot open - which presents as a crash loop with a
-# permission error four lines into a log nobody is watching yet.
-chown 65532:65532 /opt/jt/var
 cat > /opt/jt/docker-compose.yml <<'COMPOSE'
 ${compose}
 COMPOSE
 chown -R ec2-user:ec2-user /opt/jt
 chmod 640 /opt/jt/docker-compose.yml
+
+# After the recursive chown, not before it. The image is distroless nonroot, so
+# containers write as UID 65532; a bind mount owned by ec2-user is not writable
+# and the gateway exits on a wire log it cannot open. Ordering this wrong is
+# indistinguishable from not doing it at all, and presents as a crash loop with
+# the cause four lines into a log nobody is watching yet.
+chown 65532:65532 /opt/jt/var
 
 # Logging in to the registry is a boot-time step and a periodic one: an ECR
 # token lasts twelve hours, so an instance that is up for a week cannot pull a

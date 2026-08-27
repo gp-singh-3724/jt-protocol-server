@@ -72,6 +72,10 @@ services:
       # express.
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_LOG_RETENTION_HOURS: "24"
+      # Without this the broker writes to its built-in default under /tmp and
+      # the named volume below holds nothing, so every container recreate
+      # silently loses the topics, the offsets and the log.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       CLUSTER_ID: jt-local-cluster-00001
     ports: ["9092:9092"]
     volumes: ["kafka:/var/lib/kafka/data"]

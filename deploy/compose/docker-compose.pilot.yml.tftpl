@@ -64,6 +64,10 @@ services:
       # Seven days. The worker is the only consumer and keeps up; this is the
       # window for replaying into a fixed ClickHouse schema.
       KAFKA_LOG_RETENTION_HOURS: "168"
+      # Without this the broker writes to its built-in default under /tmp and
+      # the named volume below holds nothing, so every container recreate
+      # silently loses the topics, the offsets and the log.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       CLUSTER_ID: jt-pilot-cluster-00001
     volumes: ["kafka:/var/lib/kafka/data"]
     healthcheck:

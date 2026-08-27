@@ -231,8 +231,26 @@ func (c *Conn) doPublish(ctx context.Context, a session.Publish) {
 	if ev.IngestedAt.IsZero() {
 		ev.IngestedAt = c.srv.now()
 	}
-	if loc, ok := a.Msg.Body.(*jt808.LocationReport); ok {
-		ev.OccurredAt = loc.Time
+	// The terminal's own clock reading, where the message carries one. It is
+	// data, never truth — invariant 10 — but a device-state row written with a
+	// zero occurred_at claims the driver's shift began in the year 1, which is
+	// worse than having no column at all because it looks like an answer.
+	//
+	// A message with no timestamp of its own leaves this zero deliberately;
+	// consumers must read IngestedAt for those.
+	switch body := a.Msg.Body.(type) {
+	case *jt808.LocationReport:
+		ev.OccurredAt = body.Time
+	case *jt808.LocationQueryResp:
+		ev.OccurredAt = body.Location.Time
+	case *jt808.DriverIdentity:
+		ev.OccurredAt = body.At
+	case *jt808.StoredMediaQueryResp:
+		if len(body.Items) > 0 {
+			ev.OccurredAt = body.Items[0].Location.Time
+		}
+	case *jt808.MultimediaUpload:
+		ev.OccurredAt = body.Location.Time
 	}
 
 	if err := c.srv.publisher.Publish(ctx, ev); err != nil {

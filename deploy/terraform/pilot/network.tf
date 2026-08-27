@@ -81,6 +81,35 @@ resource "aws_security_group" "devices" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
+  # Active-safety evidence. A terminal opens this after 0x9208, from the same
+  # anywhere its control connection comes from.
+  ingress {
+    description = "T/JSATL12 attachment upload"
+    from_port   = 7900
+    to_port     = 7900
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  # 0x9206 file upload: the control connection and the passive data range the
+  # server advertises. Without the range a transfer negotiates and then hangs,
+  # which looks like a device fault rather than a firewall.
+  ingress {
+    description = "FTP control"
+    from_port   = 2121
+    to_port     = 2121
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description = "FTP passive data"
+    from_port   = 30000
+    to_port     = 30019
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
   egress {
     from_port   = 0
     to_port     = 0
