@@ -56,17 +56,40 @@ an IAM user or role with the permissions the pilot needs.
 
 ## State
 
-There is no remote backend, so state is a local file. It holds the database
-password and the ClickHouse password in clear.
+State lives in S3, versioned, encrypted, and locked:
 
-- Losing it orphans every resource — they keep running and keep billing, and
-  Terraform can no longer see them.
-- It cannot be shared, so only one machine can manage the stack.
+```
+s3://jt-tfstate-<account>-ap-south-1/pilot/terraform.tfstate
+```
 
-Move it to S3 with DynamoDB locking before a second person touches this, or
-before it carries anything real.
+Locking is S3-native (`use_lockfile`), added in Terraform 1.10. The older
+arrangement needed a DynamoDB table alongside the bucket; this needs nothing
+but the bucket. Two applies racing each other now fail loudly rather than
+writing over one another — the second gets `Error acquiring the state lock`.
 
-## What the deploy script does
+The bucket is created by `deploy/terraform/bootstrap`, applied once per
+account:
+
+```sh
+cd deploy/terraform/bootstrap
+terraform init && terraform apply
+```
+
+That configuration keeps **local** state, because a backend cannot live in the
+state it is the backend for. It is acceptable there and nowhere else: it holds
+one bucket, no secrets, and is reconstructible with `terraform import` in a
+minute.
+
+**State still holds the database password in cleartext.** Encryption at rest
+does not change that — it makes it survivable. Treat read access to that bucket
+as equivalent to read access to the database, and prefer
+`terraform output -raw postgres_dsn` over opening the file.
+
+Versioning is on and old versions expire after ninety days. Versioning is not
+optional for state: a truncated write is recoverable only if the previous
+object is still there, and "the push went wrong" is exactly what it is for.
+
+## What the deploy script does## What the deploy script does
 
 1. Runs `make test`. Nothing ships that does not pass.
 2. Builds for **linux/arm64** — the instance is Graviton. On an Intel machine
