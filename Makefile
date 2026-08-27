@@ -76,9 +76,17 @@ SCENARIO    ?= smoke
 CTR := $(shell command -v docker 2>/dev/null || command -v podman 2>/dev/null)
 compose = $(if $(CTR),$(CTR) compose,$(error no container runtime found: install Docker Desktop, Podman, OrbStack or Colima))
 
+# The long-running services. --wait is given these by name because it treats a
+# container that has exited as a failure, and the two init containers are
+# one-shots that exit 0 by design — so waiting on everything reports failure on
+# every successful start. They still run: the services below depend on them
+# completing.
+DEV_SERVICES := postgres redis kafka clickhouse minio
+
 ## dev: start the backing services (Postgres, Redis, Kafka, ClickHouse, MinIO)
 dev:
-	@$(call compose) -f $(COMPOSE) up -d --wait
+	@$(call compose) -f $(COMPOSE) up -d --wait $(DEV_SERVICES)
+	@$(call compose) -f $(COMPOSE) up -d kafka-init minio-init
 	@echo "backing services ready. next: make run  (or make demo)"
 
 ## dev-down: stop the backing services, keeping their data
