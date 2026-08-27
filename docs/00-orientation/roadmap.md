@@ -80,16 +80,14 @@ Two questions gate real work, and neither can be answered from the specification
 In rough order of what would hurt most if skipped:
 
 1. **Get one device of each variant onto a bench.** Everything up to that point is tested against a reading of the standard, which is a hypothesis. Capture frames, promote them into `testdata/capture/`, and let them start seeding the fuzzer.
-2. **Run the stack under Compose, not just the test tier.** The adapters are now
-   proven against real Redis, Kafka, ClickHouse, Postgres and MinIO, but
-   `docker-compose.full.yml` — startup ordering, signal handling, the things
-   that only appear under a runtime — has still never been brought up.
-3. **Confirm what a terminal actually names its attachment files.** Manifests
+2. **Confirm what a terminal actually names its attachment files.** Manifests
    are indexed by declared filename because the attachment connection carries
    nothing else, and two vehicles claiming one name inside a window resolve to
    neither. How often that happens depends entirely on the vendor's naming
    scheme, which is unknown.
-4. **Remeasure the per-connection memory budget on the deployment platform,** with Kafka and Redis attached and at a full shard of 12,500. The figure in `assumptions.yaml` is now measured rather than guessed, but it was measured on the wrong machine under the wrong conditions and is a floor.
-5. **Establish the relay's real stream capacity.** `media.streams_per_relay` is still a guess, and unlike the connection budget nothing has measured it.
-6. **Raise `net.core.somaxconn`** on any host that will take a connection ramp. The default cost 8% of a fleet in testing, and it fails in a way that leaves every application counter looking healthy.
-7. **Recalibrate the fleet-behaviour alert thresholds** after two weeks of baseline. Trucks parked in basements are legitimately offline.
+3. **Remeasure the per-connection memory budget on the deployment platform,** with Kafka and Redis attached and at a full shard of 12,500. The figure in `assumptions.yaml` is now measured rather than guessed, but it was measured on the wrong machine under the wrong conditions and is a floor.
+4. **Establish the relay's real stream capacity.** `media.streams_per_relay` is still a guess, and unlike the connection budget nothing has measured it.
+5. **Raise `net.core.somaxconn` on any host outside the pilot.** The pilot's
+   user-data already does it. The default cost 8% of a fleet in testing, and it
+   fails in a way that leaves every application counter reading healthy.
+6. **Recalibrate the fleet-behaviour alert thresholds** after two weeks of baseline. Trucks parked in basements are legitimately offline.
