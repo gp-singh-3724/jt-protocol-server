@@ -79,3 +79,62 @@ func TestAcknowledgementsAreDeclaredAndTravelTheOtherWay(t *testing.T) {
 		}
 	}
 }
+
+// A multi-area 0x8600 from a vendor that omits the 2019 name trailer must not
+// silently mis-frame. "Take the trailer only if bytes remain" is vacuous when
+// what remains is the next area: the guard is always satisfied and the
+// decoder reads the next identifier as this area's name length, shifting
+// every later field by two bytes into something that still looks plausible.
+func TestAMultiAreaBodyWithNoNameTrailerFailsRatherThanMisframing(t *testing.T) {
+	t.Parallel()
+
+	// policy=append, count=2, then two circular areas with attr=0 (no time, no
+	// speed) and no 2019 name trailer.
+	body := []byte{
+		0x01, 0x02,
+		0x00, 0x00, 0x1b, 0x59, 0x00, 0x00,
+		0x01, 0xb4, 0x9d, 0x0c, 0x04, 0x9a, 0x1d, 0xa8, 0x00, 0x00, 0x00, 0xfa,
+		0x00, 0x00, 0x1b, 0x5a, 0x00, 0x00,
+		0x01, 0xb4, 0x9d, 0x0c, 0x04, 0x9a, 0x1d, 0xa8, 0x00, 0x00, 0x00, 0xfa,
+	}
+
+	var out jt808.SetCircularArea
+	err := out.DecodeBody(jt808.NewCursor(body), jt808.Options{Version: jt808.Version2019})
+
+	if err == nil && len(out.Areas) == 2 &&
+		out.Areas[0].ID == 7001 && out.Areas[1].ID == 7002 {
+		t.Fatal("decoded cleanly; the fixture was meant to be missing its trailers")
+	}
+	if err == nil {
+		t.Fatalf("silently mis-framed into %d areas: %+v", len(out.Areas), out.Areas)
+	}
+}
+
+// The same body with the trailers present must decode exactly.
+func TestAMultiAreaBodyWithNameTrailersDecodes(t *testing.T) {
+	t.Parallel()
+
+	body := []byte{
+		0x01, 0x02,
+		0x00, 0x00, 0x1b, 0x59, 0x00, 0x00,
+		0x01, 0xb4, 0x9d, 0x0c, 0x04, 0x9a, 0x1d, 0xa8, 0x00, 0x00, 0x00, 0xfa,
+		0x00, 0x00, // name length 0
+		0x00, 0x00, 0x1b, 0x5a, 0x00, 0x00,
+		0x01, 0xb4, 0x9d, 0x0c, 0x04, 0x9a, 0x1d, 0xa8, 0x00, 0x00, 0x00, 0xfa,
+		0x00, 0x00,
+	}
+
+	var out jt808.SetCircularArea
+	if err := out.DecodeBody(jt808.NewCursor(body), jt808.Options{Version: jt808.Version2019}); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Areas) != 2 {
+		t.Fatalf("got %d areas, want 2", len(out.Areas))
+	}
+	if out.Areas[0].ID != 7001 || out.Areas[1].ID != 7002 {
+		t.Errorf("ids = %d, %d; want 7001, 7002", out.Areas[0].ID, out.Areas[1].ID)
+	}
+	if out.Areas[1].RadiusM != 250 {
+		t.Errorf("second area radius = %d, want 250 — fields shifted", out.Areas[1].RadiusM)
+	}
+}

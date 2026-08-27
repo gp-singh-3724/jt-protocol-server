@@ -28,6 +28,17 @@ address as a `/32`. Never `0.0.0.0/0`.
 
 Everything else has a default worth keeping for a pilot.
 
+## Secrets
+
+The database and ClickHouse passwords live in SSM Parameter Store as
+SecureString, and the instance fetches them at boot. They are deliberately not
+rendered into user-data: user-data is readable by anything holding
+`ec2:DescribeInstanceAttribute`, which the AWS-managed `ReadOnlyAccess` policy
+grants, so a secret placed there is one read-only API call from anyone in the
+account — no SSH, no Terraform state.
+
+They are still in Terraform state, which is the next thing to fix; see below.
+
 ## Credentials
 
 The Terraform provider reads `~/.aws/credentials` and `~/.aws/config`. If your
@@ -97,13 +108,18 @@ adding a vehicle takes effect without a restart.
 ## Rolling back
 
 `scripts/deploy-pilot.sh` tags every image with its commit, so a rollback is a
-pull of the previous tag:
+retag of the previous one:
 
 ```sh
 aws ssm send-command --instance-ids "$(terraform output -raw instance_id)" \
   --document-name AWS-RunShellScript \
   --parameters 'commands=["docker tag <registry>:<previous-sha> <registry>:latest","systemctl restart jt.service"]'
 ```
+
+This works because the systemd unit does **not** pull. A unit that pulled on
+every start would fetch the broken `:latest` straight back from ECR and undo
+the retag, which is a rollback that silently does nothing — the worst kind. The
+deploy script pulls explicitly, when it means to.
 
 The gateway drains sessions on restart, bounded at 30 seconds, and the systemd
 unit allows 45 — so a rollback disconnects the fleet once rather than killing

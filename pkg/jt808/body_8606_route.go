@@ -103,7 +103,7 @@ func (b *SetRoute) DecodeBody(c *Cursor, opts Options) error {
 		return c.Err()
 	}
 	b.Points = make([]RoutePoint, 0, min(n, c.Remaining()/18))
-	for range n {
+	for i := range n {
 		var p RoutePoint
 		p.ID = c.U32()
 		p.SectionID = c.U32()
@@ -118,7 +118,10 @@ func (b *SetRoute) DecodeBody(c *Cursor, opts Options) error {
 		if p.Attr&SectionSpeedLimit != 0 {
 			p.MaxSpeed = c.U16()
 			p.OverspeedSec = c.U8()
-			if opts.Version == Version2019 && c.Err() == nil && c.Remaining() >= 2 {
+			// Strict for every point but the last: what follows is another
+			// point, and assuming the night-speed field absent would consume
+			// its identifier instead.
+			if opts.Version == Version2019 && c.Err() == nil && (i < n-1 || c.Remaining() >= 2) {
 				p.NightMaxSpeed = c.U16()
 			}
 		}
@@ -131,7 +134,7 @@ func (b *SetRoute) DecodeBody(c *Cursor, opts Options) error {
 	// The 2019 name trailer, taken only when bytes remain — see [AreaRule] for
 	// why this is decoded defensively rather than strictly.
 	r := AreaRule{}
-	if err := r.decodeName(c, opts); err != nil {
+	if err := r.decodeName(c, opts, true); err != nil {
 		return err
 	}
 	b.Name = r.Name

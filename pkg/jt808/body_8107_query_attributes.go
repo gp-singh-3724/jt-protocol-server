@@ -20,13 +20,16 @@ const (
 	GNSSGlonass uint8 = 1 << 2
 	GNSSGalileo uint8 = 1 << 3
 
-	CommGPRS uint8 = 1 << 0
-	CommCDMA uint8 = 1 << 1
-	CommTDSCDMA
-	CommWCDMA uint8 = 1 << 3
-	CommCDMA2000
-	CommTDLTE uint8 = 1 << 5
-	CommOther uint8 = 1 << 7
+	// Every bit is written out. A const block with no iota repeats the previous
+	// expression for any line that omits one, which silently aliased TD-SCDMA
+	// onto CDMA and CDMA2000 onto WCDMA and left bits 2 and 4 unnameable.
+	CommGPRS     uint8 = 1 << 0
+	CommCDMA     uint8 = 1 << 1
+	CommTDSCDMA  uint8 = 1 << 2
+	CommWCDMA    uint8 = 1 << 3
+	CommCDMA2000 uint8 = 1 << 4
+	CommTDLTE    uint8 = 1 << 5
+	CommOther    uint8 = 1 << 7
 )
 
 // QueryAttributes is message 0x8107, platform to terminal. The body is empty.

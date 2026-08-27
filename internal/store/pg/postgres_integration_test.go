@@ -222,3 +222,53 @@ func TestAFreshDatabaseAcceptsADeviceImmediately(t *testing.T) {
 		t.Error("Migrate did not seed the default tenant")
 	}
 }
+
+// The list and the detail view must agree about which fields a device has.
+// One screen showing an ICCID and the next showing none reads as a failed
+// query, not as two code paths selecting different columns.
+func TestListAndDetailAgreeOnDeviceAttributes(t *testing.T) {
+	store := newStore(t)
+	ctx := context.Background()
+
+	imei := jtid.IMEI("861234567890777")
+	if err := store.UpsertDevice(ctx, pg.Device{
+		IMEI: imei, TenantID: "t-test", WireID: jtid.DeviceID808(imei), Variant: "front",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordAttributes(ctx, pg.DeviceAttributes{
+		Device: jtid.CanonicalID(imei), Firmware: "2.3.11",
+		Hardware: "HW-1.2", ICCID: "89910390000012345678", At: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	detail, err := store.DeviceByIMEI(ctx, imei)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.ICCID == "" || detail.Hardware == "" {
+		t.Fatalf("detail lost the attributes: %+v", detail)
+	}
+
+	list, err := store.ListDevices(ctx, "t-test", 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, d := range list {
+		if d.IMEI != imei {
+			continue
+		}
+		found = true
+		if d.ICCID != detail.ICCID {
+			t.Errorf("list ICCID = %q, detail = %q", d.ICCID, detail.ICCID)
+		}
+		if d.Hardware != detail.Hardware {
+			t.Errorf("list hardware = %q, detail = %q", d.Hardware, detail.Hardware)
+		}
+	}
+	if !found {
+		t.Fatal("the device is missing from the list")
+	}
+}

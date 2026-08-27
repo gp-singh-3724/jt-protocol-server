@@ -2,6 +2,7 @@ package redis_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -142,5 +143,59 @@ func TestForgettingAManifestReleasesItsFilenames(t *testing.T) {
 	}
 	if got.Identifier != "B-1" {
 		t.Errorf("identifier = %q, want B-1", got.Identifier)
+	}
+}
+
+func TestARetriedAnnouncementDoesNotPoisonItsOwnIndex(t *testing.T) {
+	t.Parallel()
+	mr, client := newRedis(t)
+	ctx := t.Context()
+
+	// A terminal retries when its acknowledgement is lost, and the retry can
+	// land after the first index entry has expired. Treating that as a second
+	// alarm destroys a legitimate upload for a collision that never happened.
+	mgr := redisstore.NewManifests(client, redisstore.ManifestOptions{TTL: time.Minute})
+	if err := mgr.Announce(ctx, manifest("A-1", "861111111111111", "clip.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	mr.FastForward(90 * time.Second) // the index entry lapses
+	if err := mgr.Announce(ctx, manifest("A-1", "861111111111111", "clip.mp4")); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := mgr.LookupByFile(ctx, "clip.mp4")
+	if err != nil {
+		t.Fatalf("the retry poisoned its own filename: %v", err)
+	}
+	if got.Identifier != "A-1" {
+		t.Errorf("identifier = %q, want A-1", got.Identifier)
+	}
+}
+
+func TestADeviceCannotAnnounceWithoutBound(t *testing.T) {
+	t.Parallel()
+	_, client := newRedis(t)
+	ctx := t.Context()
+
+	// Redis here is shared with the session registry and the command router and
+	// runs noeviction, so a device announcing in a loop would take the platform
+	// down rather than merely wasting its own budget.
+	m := redisstore.NewManifests(client, redisstore.ManifestOptions{TTL: time.Minute})
+
+	var lastErr error
+	for i := range 40 {
+		lastErr = m.Announce(ctx, manifest(
+			fmt.Sprintf("FLOOD-%d", i), "861111111111111", fmt.Sprintf("f%d.mp4", i)))
+		if lastErr != nil {
+			break
+		}
+	}
+	if !errors.Is(lastErr, redisstore.ErrTooManyManifests) {
+		t.Fatalf("err = %v, want ErrTooManyManifests", lastErr)
+	}
+
+	// A different device is unaffected — the bound is per device, not global.
+	if err := m.Announce(ctx, manifest("B-1", "862222222222222", "other.mp4")); err != nil {
+		t.Errorf("a second device was refused: %v", err)
 	}
 }

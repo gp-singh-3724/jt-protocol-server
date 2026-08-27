@@ -301,16 +301,46 @@ func (m *Machine) answer(ackSerial uint16, body jt808.Body) []Action {
 	return []Action{CompleteCommand{
 		Serial:   ackSerial,
 		Epoch:    m.epochFor(ackSerial),
-		Result:   jt808.ResultOK,
+		Result:   resultOf(body),
 		Response: body,
 	}}
+}
+
+// resultOf reads the outcome a reply carries, where it carries one.
+//
+// Hardcoding success here made a firmware write that failed complete as
+// "acked, OK" — the operator sees a green tick, the fleet is on the old
+// version, and the one byte the message exists to carry was discarded.
+func resultOf(body jt808.Body) uint8 {
+	switch b := body.(type) {
+	case *jt808.UpgradeResult:
+		if b.Result == jt808.UpgradeSuccess {
+			return jt808.ResultOK
+		}
+		return jt808.ResultFailure
+	case *jt808.CameraShotResp:
+		if b.Result == jt808.ShotOK {
+			return jt808.ResultOK
+		}
+		return jt808.ResultFailure
+	case *jt808.FileUploadComplete:
+		return b.Result
+	case *jt808.DriverIdentity:
+		// A card that could not be read is not a failed command: the terminal
+		// answered correctly and the answer is "nobody is on duty".
+		return jt808.ResultOK
+	default:
+		// A reply that carries no outcome is its own success — the platform
+		// asked for data and received it.
+		return jt808.ResultOK
+	}
 }
 
 // answerUnserialised completes a command whose reply echoes no serial, by
 // naming the command it answers. See [CompleteCommand.AnswersMsgID].
 func (m *Machine) answerUnserialised(query jt808.MsgID, body jt808.Body) Action {
 	return CompleteCommand{
-		Result:       jt808.ResultOK,
+		Result:       resultOf(body),
 		Response:     body,
 		AnswersMsgID: query,
 	}

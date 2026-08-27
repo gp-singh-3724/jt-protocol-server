@@ -39,13 +39,17 @@ const (
 //	2019 only                    2  name length
 //	                             n  name, GBK
 //
-// The 2019 additions are decoded defensively: a terminal that omits the night
-// speed or the name leaves nothing behind, and reading past the end would turn
-// a shorter-than-expected area into a decode error for the whole batch. Both
-// are therefore taken only when bytes remain. That is a deliberate deviation
-// from a strict reading of the standard, and it exists because vendors
-// implement the 2019 trailer inconsistently; the alternative is refusing
-// geofences that otherwise work.
+// The 2019 additions are read strictly for every area but the last, and
+// tolerantly for the last one.
+//
+// That asymmetry is the only honest reading. "Take it only if bytes remain" is
+// vacuous in a multi-area body, because what remains is the *next area* — the
+// guard is always satisfied and the decoder consumes the next identifier as
+// this area's name length, shifting every later field. Tolerance is only safe
+// where there is nothing after it to mis-frame.
+//
+// So a vendor that omits the trailer still works on a single-area message, and
+// on a batch it produces a decode error rather than silently wrong geofences.
 type AreaRule struct {
 	// Attr is the attribute bitfield. See the Area* constants.
 	Attr uint16
@@ -63,7 +67,10 @@ type AreaRule struct {
 
 // decodeLimits reads the time and speed trailers, which precede a polygon's
 // vertex list and a route's point list.
-func (r *AreaRule) decodeLimits(c *Cursor, opts Options) error {
+//
+// last carries the same meaning as in decodeName: the 2019 night-speed field
+// may only be assumed absent when nothing follows this area.
+func (r *AreaRule) decodeLimits(c *Cursor, opts Options, last bool) error {
 	if r.Attr&AreaByTime != 0 {
 		var err error
 		if r.From, err = readBCDTime(c); err != nil {
@@ -76,7 +83,7 @@ func (r *AreaRule) decodeLimits(c *Cursor, opts Options) error {
 	if r.Attr&AreaSpeedLimit != 0 {
 		r.MaxSpeed = c.U16()
 		r.OverspeedSec = c.U8()
-		if opts.Version == Version2019 && c.Err() == nil && c.Remaining() >= 2 {
+		if opts.Version == Version2019 && c.Err() == nil && (!last || c.Remaining() >= 2) {
 			r.NightMaxSpeed = c.U16()
 		}
 	}
@@ -97,9 +104,16 @@ func (r *AreaRule) appendLimits(dst []byte, opts Options) []byte {
 	return dst
 }
 
-// decodeName reads the 2019 name trailer if anything is left to read.
-func (r *AreaRule) decodeName(c *Cursor, opts Options) error {
-	if opts.Version != Version2019 || c.Err() != nil || c.Remaining() < 2 {
+// decodeName reads the 2019 name trailer.
+//
+// last says whether this is the final area in the message. Only then may the
+// trailer be absent: anywhere else, what follows is another area, and treating
+// its bytes as a name length mis-frames the rest of the batch.
+func (r *AreaRule) decodeName(c *Cursor, opts Options, last bool) error {
+	if opts.Version != Version2019 || c.Err() != nil {
+		return c.Err()
+	}
+	if last && c.Remaining() < 2 {
 		return c.Err()
 	}
 	n := int(c.U16())
@@ -181,17 +195,18 @@ func (b *SetCircularArea) DecodeBody(c *Cursor, opts Options) error {
 		return c.Err()
 	}
 	b.Areas = make([]CircularArea, 0, min(n, c.Remaining()/18))
-	for range n {
+	for i := range n {
+		last := i == n-1
 		var a CircularArea
 		a.ID = c.U32()
 		a.Rule.Attr = c.U16()
 		a.CentreLatRaw = c.U32()
 		a.CentreLonRaw = c.U32()
 		a.RadiusM = c.U32()
-		if err := a.Rule.decodeLimits(c, opts); err != nil {
+		if err := a.Rule.decodeLimits(c, opts, last); err != nil {
 			return err
 		}
-		if err := a.Rule.decodeName(c, opts); err != nil {
+		if err := a.Rule.decodeName(c, opts, last); err != nil {
 			return err
 		}
 		b.Areas = append(b.Areas, a)
@@ -259,7 +274,8 @@ func (b *SetRectangularArea) DecodeBody(c *Cursor, opts Options) error {
 		return c.Err()
 	}
 	b.Areas = make([]RectangularArea, 0, min(n, c.Remaining()/22))
-	for range n {
+	for i := range n {
+		last := i == n-1
 		var a RectangularArea
 		a.ID = c.U32()
 		a.Rule.Attr = c.U16()
@@ -267,10 +283,10 @@ func (b *SetRectangularArea) DecodeBody(c *Cursor, opts Options) error {
 		a.TopLeftLonRaw = c.U32()
 		a.BotRightLatRaw = c.U32()
 		a.BotRightLonRaw = c.U32()
-		if err := a.Rule.decodeLimits(c, opts); err != nil {
+		if err := a.Rule.decodeLimits(c, opts, last); err != nil {
 			return err
 		}
-		if err := a.Rule.decodeName(c, opts); err != nil {
+		if err := a.Rule.decodeName(c, opts, last); err != nil {
 			return err
 		}
 		b.Areas = append(b.Areas, a)
@@ -333,7 +349,8 @@ func (*SetPolygonArea) MsgID() MsgID { return MsgSetPolygonArea }
 func (b *SetPolygonArea) DecodeBody(c *Cursor, opts Options) error {
 	b.ID = c.U32()
 	b.Rule.Attr = c.U16()
-	if err := b.Rule.decodeLimits(c, opts); err != nil {
+	// One area per message, so it is always the last: the trailer may be absent.
+	if err := b.Rule.decodeLimits(c, opts, true); err != nil {
 		return err
 	}
 
@@ -349,7 +366,7 @@ func (b *SetPolygonArea) DecodeBody(c *Cursor, opts Options) error {
 		}
 		b.Vertices = append(b.Vertices, v)
 	}
-	return b.Rule.decodeName(c, opts)
+	return b.Rule.decodeName(c, opts, true)
 }
 
 // AppendBody implements [Body].

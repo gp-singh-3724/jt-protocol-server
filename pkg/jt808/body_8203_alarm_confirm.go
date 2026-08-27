@@ -3,10 +3,18 @@ package jt808
 // Manual alarm bits that [AlarmConfirm] can clear. These mirror the alarm
 // bitfield in [LocationReport]; only the manually-raised ones are confirmable,
 // because the rest clear themselves when the condition ends.
+// These mirror the alarm bitfield in [LocationReport], and only the manually
+// raised alarms are confirmable — the rest clear themselves when the condition
+// ends. Bit 20 is the area-crossing alarm, not a storage fault: 0x8203 has no
+// storage bit, and naming it one would have the platform clear an unseen
+// geofence breach while the fault it meant to acknowledge kept re-raising.
 const (
 	ConfirmEmergency       uint32 = 1 << 0
 	ConfirmDangerWarning   uint32 = 1 << 3
-	ConfirmStorageFault    uint32 = 1 << 20
+	ConfirmAreaCrossing    uint32 = 1 << 20
+	ConfirmRouteCrossing   uint32 = 1 << 21
+	ConfirmRouteTimeAbnorm uint32 = 1 << 22
+	ConfirmIllegalIgnition uint32 = 1 << 27
 	ConfirmIllegalMovement uint32 = 1 << 28
 )
 

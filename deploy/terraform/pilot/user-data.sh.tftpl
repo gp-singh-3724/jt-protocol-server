@@ -2,7 +2,7 @@
 set -euxo pipefail
 
 dnf update -y
-dnf install -y docker git awscli
+dnf install -y docker git awscli gettext
 systemctl enable --now docker
 usermod -aG docker ec2-user
 
@@ -22,11 +22,27 @@ SYSCTL
 sysctl --system
 
 mkdir -p /opt/jt/var
-cat > /opt/jt/docker-compose.yml <<'COMPOSE'
+cat > /opt/jt/docker-compose.template.yml <<'COMPOSE'
 ${compose}
 COMPOSE
-chown -R ec2-user:ec2-user /opt/jt
+
+# Secrets are fetched at boot rather than baked into user-data, which is
+# readable by anything holding ec2:DescribeInstanceAttribute. Rendering happens
+# here so the file on disk is the only place they land, mode 640 and owned by
+# root.
+cat > /usr/local/bin/jt-render-compose <<'RENDER'
+#!/bin/bash
+set -euo pipefail
+JT_POSTGRES_DSN=$(aws ssm get-parameter --region ${region}   --name /jt/${env}/postgres_dsn --with-decryption   --query 'Parameter.Value' --output text)
+JT_CH_PASSWORD=$(aws ssm get-parameter --region ${region}   --name /jt/${env}/clickhouse_password --with-decryption   --query 'Parameter.Value' --output text)
+export JT_POSTGRES_DSN JT_CH_PASSWORD
+# Only the two placeholders, so nothing else in the file is expanded by accident.
+envsubst '$JT_POSTGRES_DSN $JT_CH_PASSWORD'   < /opt/jt/docker-compose.template.yml > /opt/jt/docker-compose.yml
 chmod 640 /opt/jt/docker-compose.yml
+RENDER
+chmod 755 /usr/local/bin/jt-render-compose
+/usr/local/bin/jt-render-compose
+chown -R ec2-user:ec2-user /opt/jt
 
 # After the recursive chown, not before it. The image is distroless nonroot, so
 # containers write as UID 65532; a bind mount owned by ec2-user is not writable
@@ -82,7 +98,11 @@ Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/jt
 ExecStartPre=/usr/local/bin/jt-ecr-login
-ExecStartPre=-/usr/bin/docker compose pull
+ExecStartPre=/usr/local/bin/jt-render-compose
+# Deliberately no `docker compose pull` here. Pulling on every start makes the
+# documented rollback a no-op: an operator retags a known-good image as :latest
+# locally, restarts, and this fetches the broken :latest straight back from
+# ECR. The deploy script pulls explicitly when it means to.
 ExecStart=/usr/bin/docker compose up -d --remove-orphans
 # The gateway drains sessions on SIGTERM and the drain is bounded at 30s, so
 # the stop timeout has to exceed it or every restart kills the drain halfway

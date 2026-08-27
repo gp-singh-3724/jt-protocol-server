@@ -63,17 +63,22 @@ resource "aws_iam_instance_profile" "instance" {
 }
 
 locals {
-  # The password ClickHouse runs with on the instance. It never leaves the box —
-  # ClickHouse is not exposed — but a default of "no password" on something
-  # holding vehicle tracks is not a default worth having.
-  ch_password = random_password.clickhouse.result
-
+  # The compose file rendered with PLACEHOLDERS where the secrets go.
+  #
+  # This string ends up in user-data, and user-data is readable by anything
+  # holding ec2:DescribeInstanceAttribute — a permission the AWS-managed
+  # ReadOnlyAccess policy grants. Interpolating the database master password
+  # here put it one read-only API call from anyone in the account, with no SSH
+  # and no Terraform state required.
+  #
+  # The instance fetches the real values from Parameter Store at boot and
+  # substitutes them into the file on disk. See secrets.tf.
   compose_file = templatefile("${path.module}/../../compose/docker-compose.pilot.yml.tftpl", {
     image        = "${aws_ecr_repository.platform.repository_url}:latest"
     region       = var.region
-    ch_password  = random_password.clickhouse.result
+    ch_password  = "$${JT_CH_PASSWORD}"
     bucket       = aws_s3_bucket.blobs.bucket
-    postgres_dsn = var.enable_rds ? "postgres://jt:${random_password.db[0].result}@${aws_db_instance.main[0].endpoint}/jt?sslmode=require" : "postgres://jt:jt@postgres:5432/jt?sslmode=disable"
+    postgres_dsn = "$${JT_POSTGRES_DSN}"
     # The FTP data channel advertises an address the terminal must reach, and
     # behind NAT that is the elastic IP rather than anything the container can
     # see. A wrong value here fails only on upload, long after everything else
@@ -109,6 +114,7 @@ resource "aws_instance" "platform" {
 
   user_data = templatefile("${path.module}/user-data.sh.tftpl", {
     region       = var.region
+    env          = var.env
     registry     = aws_ecr_repository.platform.repository_url
     compose      = local.compose_file
     ecr_registry = split("/", aws_ecr_repository.platform.repository_url)[0]

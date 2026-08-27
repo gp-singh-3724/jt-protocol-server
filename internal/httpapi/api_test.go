@@ -116,6 +116,7 @@ type fakeCommands struct {
 	sent   []jt808.Body
 	fail   error
 	result uint8
+	answer jt808.Body
 }
 
 func (f *fakeCommands) Send(_ context.Context, dev jtid.CanonicalID, body jt808.Body, src command.Source) (*command.Command, error) {
@@ -138,6 +139,7 @@ func (f *fakeCommands) Wait(context.Context, string) (*command.Command, error) {
 	defer f.mu.Unlock()
 	return &command.Command{
 		ID: "cmd-test", State: command.StateAcked, Result: f.result,
+		Response: f.answer,
 		IssuedAt: epoch, CompletedAt: epoch.Add(120 * time.Millisecond),
 	}, nil
 }

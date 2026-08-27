@@ -176,3 +176,94 @@ func TestARefusedQueryIsFinishedImmediately(t *testing.T) {
 		t.Error("a refused command reports OK")
 	}
 }
+
+func TestAnAcknowledgedUpgradeIsNotSweptAtTheRequestDeadline(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := newHarness(t, testConfig())
+
+	// An upgrade writes flash and reboots. Its answer arrives minutes later,
+	// long after any request timeout — so before this, every OTA reported a
+	// timeout for a rollout that was in progress.
+	cmd, err := h.d.Send(ctx, device, &jt808.UpgradePackage{
+		Manufacturer: "IKIO", Version: "2.4.0", Package: []byte{0x7f, 'E', 'L', 'F'},
+	}, command.SourceAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.d.Sent(ctx, gateway.CommandSent{CommandID: cmd.ID, Device: device, Serial: 3})
+
+	h.d.Complete(ctx, gateway.CommandResult{Device: device, Serial: 3, Result: jt808.ResultOK})
+
+	// Past the 30s request timeout the sweeper would previously have expired it.
+	h.advance(2 * time.Minute)
+	h.d.Sweep()
+
+	if got, _ := h.store.Get(cmd.ID); got.State.Terminal() {
+		t.Fatalf("the upgrade was given up on at the request deadline: %v", got.State)
+	}
+
+	h.d.Complete(ctx, gateway.CommandResult{
+		Device: device, Result: jt808.ResultOK,
+		Response:     &jt808.UpgradeResult{Result: jt808.UpgradeSuccess},
+		AnswersMsgID: jt808.MsgUpgradePackage,
+	})
+	got, _ := h.store.Get(cmd.ID)
+	if !got.State.Terminal() || !got.OK() {
+		t.Errorf("state=%v ok=%v, want a completed success", got.State, got.OK())
+	}
+}
+
+func TestACommandThatNeverReachedItsDeviceStillFailsFast(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := newHarness(t, testConfig())
+
+	// The grace only starts once the terminal has acknowledged. A command that
+	// never got there must still be given up on at the request deadline, which
+	// is the case an operator needs told quickly.
+	cmd, err := h.d.Send(ctx, device, &jt808.UpgradePackage{
+		Manufacturer: "IKIO", Version: "2.4.0", Package: []byte{0x7f},
+	}, command.SourceAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.d.Sent(ctx, gateway.CommandSent{CommandID: cmd.ID, Device: device, Serial: 4})
+
+	h.advance(2 * time.Minute)
+	h.d.Sweep()
+
+	if got, _ := h.store.Get(cmd.ID); !got.State.Terminal() {
+		t.Error("an unacknowledged upgrade was kept alive on the answer grace")
+	}
+}
+
+func TestAFailedUpgradeReportsFailure(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := newHarness(t, testConfig())
+
+	cmd, err := h.d.Send(ctx, device, &jt808.UpgradePackage{
+		Manufacturer: "IKIO", Version: "2.4.0", Package: []byte{0x7f},
+	}, command.SourceAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.d.Sent(ctx, gateway.CommandSent{CommandID: cmd.ID, Device: device, Serial: 5})
+
+	// The flash write failed. Reporting this as success is the operator seeing
+	// a green tick over a fleet still on the old version.
+	h.d.Complete(ctx, gateway.CommandResult{
+		Device: device, Result: jt808.ResultFailure,
+		Response:     &jt808.UpgradeResult{Result: jt808.UpgradeFailed},
+		AnswersMsgID: jt808.MsgUpgradePackage,
+	})
+
+	got, _ := h.store.Get(cmd.ID)
+	if !got.State.Terminal() {
+		t.Fatal("a reported failure did not finish the command")
+	}
+	if got.OK() {
+		t.Error("a failed upgrade reports OK")
+	}
+}

@@ -287,11 +287,26 @@ func supervise(self string, svcs []*service, grace, readyTimeout time.Duration) 
 		}
 		started = append(started, s)
 
-		wg.Add(2)
-		go func() { defer wg.Done(); prefix(s, stdout, width) }()
-		go func() { defer wg.Done(); prefix(s, stderr, width) }()
-
+		// Wait closes the pipes as soon as the child is reaped, so it must not
+		// run until the readers have drained them. os/exec documents this, and
+		// the cost of getting it wrong is exactly the output that matters: a
+		// component that dies on startup writes its reason and exits, and the
+		// reason is discarded from the pipe buffer.
+		readers := &sync.WaitGroup{}
+		readers.Add(2)
 		go func() {
+			defer readers.Done()
+			prefix(s, stdout, width)
+		}()
+		go func() {
+			defer readers.Done()
+			prefix(s, stderr, width)
+		}()
+
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			readers.Wait()
 			_ = s.cmd.Wait()
 			s.state.Store(s.cmd.ProcessState)
 			close(s.done)

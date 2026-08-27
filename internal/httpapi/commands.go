@@ -131,11 +131,21 @@ func (s *Server) handleIssueCommand(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"command_id": done.ID, "state": done.State.String(),
 		"result": done.Result, "ok": done.OK(),
 		"latency_ms": done.Latency().Milliseconds(),
-	})
+	}
+	// The answer, for the commands that have one. Returning only a result code
+	// makes "read this device's parameters" report that it worked and tell you
+	// nothing — which is the whole reason the response travels back at all.
+	if done.Response != nil {
+		out["answer"] = map[string]any{
+			"msg_id": done.Response.MsgID().String(),
+			"body":   done.Response,
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleDeviceCommands(w http.ResponseWriter, r *http.Request) {

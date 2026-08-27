@@ -492,8 +492,13 @@ func (s *Store) ListDevices(ctx context.Context, tenant string, limit, offset in
 		args = append(args, tenant)
 	}
 
+	// The same columns scanDevice reads. A list and a detail view that disagree
+	// about which fields a device has is worse than either being wrong: an
+	// operator sees the ICCID on one screen, no ICCID on the next, and
+	// concludes the query failed.
 	rows, err := s.pool.Query(ctx, `
-SELECT imei, tenant_id, wire_id, sim_1078, variant, profile, plate, msisdn, auth_code, firmware, disabled
+SELECT imei, tenant_id, wire_id, sim_1078, variant, profile, plate, msisdn,
+       auth_code, firmware, hardware, iccid, disabled
 FROM devices `+where+` ORDER BY imei LIMIT $1 OFFSET $2`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("pg: list devices: %w", err)
@@ -504,9 +509,9 @@ FROM devices `+where+` ORDER BY imei LIMIT $1 OFFSET $2`, args...)
 	for rows.Next() {
 		var d Device
 		var imei, wire, variant, profile string
-		var sim, plate, msisdn, auth, firmware *string
+		var sim, plate, msisdn, auth, firmware, hardware, iccid *string
 		if err := rows.Scan(&imei, &d.TenantID, &wire, &sim, &variant, &profile,
-			&plate, &msisdn, &auth, &firmware, &d.Disabled); err != nil {
+			&plate, &msisdn, &auth, &firmware, &hardware, &iccid, &d.Disabled); err != nil {
 			return nil, fmt.Errorf("pg: scan device: %w", err)
 		}
 		d.IMEI = jtid.IMEI(imei)
@@ -514,6 +519,7 @@ FROM devices `+where+` ORDER BY imei LIMIT $1 OFFSET $2`, args...)
 		d.Variant, d.Profile = variant, profile
 		d.SIM1078 = jtid.SIM1078(deref(sim))
 		d.Plate, d.MSISDN, d.AuthCode, d.Firmware = deref(plate), deref(msisdn), deref(auth), deref(firmware)
+		d.Hardware, d.ICCID = deref(hardware), deref(iccid)
 		out = append(out, d)
 	}
 	return out, rows.Err()

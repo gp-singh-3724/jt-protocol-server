@@ -282,9 +282,21 @@ func (d *Dispatcher) Complete(ctx context.Context, res gateway.CommandResult) {
 		return
 	}
 	if res.Response != nil {
+		// Attached under the same lock that checks the command is still live.
+		// Writing it separately raced the sweeper: expire() can finish the same
+		// command and hand it to persist() with the lock released, so the audit
+		// encoder reads every field while this writes one — and the answer is
+		// dropped anyway, because finish() then sees a terminal state.
 		d.mu.Lock()
+		if cmd.State.Terminal() {
+			d.mu.Unlock()
+			d.log.Debug("answer arrived after the command was given up on",
+				"command", cmd.ID, "state", cmd.State.String())
+			return
+		}
 		cmd.Response = res.Response
 		d.mu.Unlock()
+
 		d.finish(ctx, cmd, StateAcked, res.Result, "")
 		return
 	}
@@ -301,8 +313,24 @@ func (d *Dispatcher) Complete(ctx context.Context, res gateway.CommandResult) {
 	// A non-OK result is final either way: a terminal that refused the command
 	// is not about to answer it.
 	if res.Result == ResultOK && expectsAnswer(cmd.MsgID) {
+		// The terminal has it, so the deadline that mattered — will this reach
+		// the device — has already been met. What remains is the work, and for
+		// an upgrade that is a flash write and a reboot, and for a file upload
+		// a whole video over 4G. Both answer long after any request timeout.
+		//
+		// Extending on the acknowledgement rather than lengthening the timeout
+		// for everyone keeps a command that never reached its device failing
+		// fast, which is the case an operator needs told quickly.
+		d.mu.Lock()
+		cmd.State = StateSent
+		if grace := answerGrace(cmd.MsgID); grace > 0 {
+			cmd.Deadline = d.now().Add(grace)
+		}
+		deadline := cmd.Deadline
+		d.mu.Unlock()
+
 		d.log.Debug("acknowledged; waiting for the answer",
-			"command", cmd.ID, "msg", cmd.MsgID.String())
+			"command", cmd.ID, "msg", cmd.MsgID.String(), "until", deadline)
 		return
 	}
 
@@ -312,6 +340,30 @@ func (d *Dispatcher) Complete(ctx context.Context, res gateway.CommandResult) {
 // ResultOK mirrors jt808.ResultOK, so this package's control flow reads
 // without a protocol import at every branch.
 const ResultOK = 0
+
+// answerGrace is how long a command may take to produce its answer, once the
+// terminal has acknowledged receiving it.
+//
+// Zero means the answer is a round trip and the original deadline stands. The
+// two that are not round trips are the two that do real work first: an upgrade
+// writes flash and reboots, and a file upload moves a video over a link that is
+// also carrying live telemetry.
+//
+// These are ceilings on how long the platform will wait before calling it lost,
+// not estimates. docs/04-operations/firmware-upgrade.md has the transfer
+// arithmetic they come from.
+func answerGrace(id jt808.MsgID) time.Duration {
+	//exhaustive:ignore // two identifiers do work before answering; the rest
+	// answer as a round trip and keep the request deadline.
+	switch id {
+	case jt808.MsgUpgradePackage:
+		return 30 * time.Minute
+	case jt808.MsgFileUploadRequest:
+		return 60 * time.Minute
+	default:
+		return 0
+	}
+}
 
 // expectsAnswer reports whether a command is answered by a message of its own
 // rather than by the general response.
@@ -388,6 +440,10 @@ func (d *Dispatcher) sweep() {
 		}
 	}
 }
+
+// Sweep runs one expiry pass. The background sweeper calls it on a ticker;
+// tests drive it directly so a deadline can be crossed without waiting.
+func (d *Dispatcher) Sweep() { d.expire() }
 
 func (d *Dispatcher) expire() {
 	now := d.now()

@@ -76,10 +76,43 @@ const ambiguous = "\x00ambiguous"
 // fileKey indexes a declared filename onto the alarm that declared it.
 func (m *Manifests) fileKey(name string) string { return m.prefix + "file:" + name }
 
+// ErrTooManyManifests means a device has more alarms outstanding than the
+// platform will hold for it.
+var ErrTooManyManifests = errors.New("redis: too many outstanding manifests for this device")
+
+// maxLiveManifestsPerDevice bounds what one terminal can reserve.
+//
+// Redis here is shared with the session registry and the command router and is
+// configured noeviction, so a device that announces in a loop would take the
+// whole platform down with it rather than merely wasting its own budget. Twenty
+// outstanding alarms is far beyond anything a working device produces inside
+// one manifest TTL.
+const maxLiveManifestsPerDevice = 20
+
+// deviceKey counts live manifests per device.
+func (m *Manifests) deviceKey(device string) string { return m.prefix + "dev:" + device }
+
 // Announce implements gateway.AttachmentAnnouncer.
 func (m *Manifests) Announce(ctx context.Context, manifest gateway.AttachmentManifest) error {
 	if manifest.Identifier == "" {
 		return errors.New("redis: cannot announce a manifest with no alarm identifier")
+	}
+
+	// Count this device's live alarms before writing anything. The counter
+	// expires on its own, so a device that stops announcing recovers its
+	// allowance without anything having to clean up after it.
+	if device := string(manifest.Device); device != "" {
+		key := m.deviceKey(device)
+		n, err := m.client.Incr(ctx, key).Result()
+		if err != nil {
+			return fmt.Errorf("redis: count manifests for %s: %w", device, err)
+		}
+		if n == 1 {
+			m.client.Expire(ctx, key, m.ttl)
+		}
+		if n > maxLiveManifestsPerDevice {
+			return fmt.Errorf("%w: %d outstanding", ErrTooManyManifests, n)
+		}
 	}
 	raw, err := json.Marshal(manifest)
 	if err != nil {
@@ -103,13 +136,29 @@ func (m *Manifests) Announce(ctx context.Context, manifest gateway.AttachmentMan
 			continue
 		}
 		// Something already claims this name. Re-announcing the same alarm is
-		// ordinary — a terminal retries — and is left alone.
+		// ordinary — a terminal retries when its acknowledgement is lost — and
+		// must not be treated as a collision.
 		existing, err := m.client.Get(ctx, key).Result()
-		if err == nil && existing == manifest.Identifier {
+		switch {
+		case err == nil && existing == manifest.Identifier:
+			// Our own entry. Refresh its window and move on.
 			m.client.Expire(ctx, key, m.ttl)
 			continue
+		case errors.Is(err, goredis.Nil):
+			// It expired between the SetNX and the Get. Claim it: there is no
+			// other alarm, only a race with the TTL.
+			if err := m.client.Set(ctx, key, manifest.Identifier, m.ttl).Err(); err != nil {
+				return fmt.Errorf("redis: index %s: %w", f.Name, err)
+			}
+			continue
+		case err != nil:
+			// A transient Redis failure is not evidence of a second alarm.
+			// Poisoning on it would destroy a legitimate upload for the sake
+			// of a collision that may not exist.
+			return fmt.Errorf("redis: read index %s: %w", f.Name, err)
 		}
-		// Two alarms, one name. Poison it so neither resolves.
+
+		// Two different alarms, one name. Poison it so neither resolves.
 		if err := m.client.Set(ctx, key, ambiguous, m.ttl).Err(); err != nil {
 			return fmt.Errorf("redis: mark %s ambiguous: %w", f.Name, err)
 		}

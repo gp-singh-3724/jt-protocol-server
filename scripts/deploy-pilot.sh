@@ -88,13 +88,16 @@ docker tag "jt-protocol-server:${TAG}" "${REGISTRY}:latest"
 docker push "${REGISTRY}:${TAG}"
 docker push "${REGISTRY}:latest"
 
-echo "--- restart on $INSTANCE"
+# The pull is here rather than in the systemd unit. A unit that pulls on every
+# start makes a rollback impossible: retag a known-good image as :latest and
+# restart, and the unit fetches the broken :latest straight back.
+echo "--- pull and restart on $INSTANCE"
 CMD_ID=$(aws ssm send-command \
   --region "$REGION" \
   --instance-ids "$INSTANCE" \
   --document-name "AWS-RunShellScript" \
   --comment "deploy $TAG" \
-  --parameters 'commands=["systemctl restart jt.service","sleep 10","docker compose -f /opt/jt/docker-compose.yml ps"]' \
+  --parameters 'commands=["/usr/local/bin/jt-ecr-login","docker compose -f /opt/jt/docker-compose.yml pull","systemctl restart jt.service","sleep 10","docker compose -f /opt/jt/docker-compose.yml ps"]' \
   --query 'Command.CommandId' --output text)
 
 echo "waiting for the restart to finish"

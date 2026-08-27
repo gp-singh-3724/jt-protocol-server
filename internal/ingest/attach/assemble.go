@@ -100,18 +100,40 @@ func (s *Server) match(ctx context.Context, name string) (*Manifest, jtsatl.File
 	return s.matchRemote(ctx, base)
 }
 
+// matchLocal finds the manifest that declared a filename, and refuses when
+// more than one did.
+//
+// Ranging over a map and returning the first hit chose the winner at random
+// per packet — precisely the guess the Redis index refuses to make. One
+// vehicle's cabin video would be filed under another vehicle's alarm, and
+// which one would differ between packets of the same file.
+//
+// Refusing here is not a lost upload: the terminal retries, and by then the
+// colliding alarm has usually expired.
 func (s *Server) matchLocal(base, name string) (*Manifest, jtsatl.FileInfo, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	var found *Manifest
+	var info jtsatl.FileInfo
 	for _, m := range s.manifests {
 		for _, f := range m.Files {
-			if f.Name == base || f.Name == name {
-				return m, f, true
+			if f.Name != base && f.Name != name {
+				continue
 			}
+			if found != nil && found.Identifier.String() != m.Identifier.String() {
+				s.stats.orphaned.Add(1)
+				s.log.Warn("two live alarms declared one filename; refusing to guess",
+					"first", found.Identifier.String(), "second", m.Identifier.String())
+				return nil, jtsatl.FileInfo{}, false
+			}
+			found, info = m, f
 		}
 	}
-	return nil, jtsatl.FileInfo{}, false
+	if found == nil {
+		return nil, jtsatl.FileInfo{}, false
+	}
+	return found, info, true
 }
 
 // matchRemote asks the manifest source and, on a hit, adopts the manifest
@@ -143,11 +165,44 @@ func (s *Server) matchRemote(ctx context.Context, base string) (*Manifest, jtsat
 	for _, f := range remote.Files {
 		m.Files = append(m.Files, jtsatl.FileInfo{Name: f.Name, Type: f.Type, Size: f.Size})
 	}
+
+	// Adopting a manifest whose filenames a live alarm here already claims
+	// would recreate the collision locally, where the Redis index can no
+	// longer see it — the next packet would match the adopted manifest without
+	// ever consulting the guard.
+	if s.claimsCollide(&m) {
+		s.stats.orphaned.Add(1)
+		s.log.Warn("a remote manifest claims a filename a live alarm already holds; refusing",
+			"alarm", id.String())
+		return nil, jtsatl.FileInfo{}, false
+	}
 	if err := s.Announce(m); err != nil {
 		s.log.Warn("adopting a remote manifest was refused", "err", err)
 		return nil, jtsatl.FileInfo{}, false
 	}
 	return s.matchLocal(base, base)
+}
+
+// claimsCollide reports whether any of a manifest's filenames is already
+// declared by a different live alarm.
+func (s *Server) claimsCollide(m *Manifest) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	id := m.Identifier.String()
+	for _, f := range m.Files {
+		for otherID, other := range s.manifests {
+			if otherID == id {
+				continue
+			}
+			for _, of := range other.Files {
+				if of.Name == f.Name {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // persist stores a completed attachment and retires its manifest entry.
