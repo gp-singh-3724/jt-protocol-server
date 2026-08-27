@@ -43,11 +43,16 @@ its own load generator. Treat it as a floor.
 
 ## Not built
 
-- **AWS infrastructure** — no Terraform, no MSK, no ECS or EKS, nothing
-  provisioned. Deliberately next, not skipped.
+- **AWS infrastructure, provisioned** — `deploy/terraform/pilot` exists,
+  validates and describes the pilot shape in `ap-south-1`: one instance, one
+  database, one bucket. Nothing has been applied, so no resource exists. The
+  EKS shape the platform decision calls for is not written, and deliberately
+  so: it costs USD 400–600/month idle, and the vendor identity question below
+  gates the media tier it would carry.
 - **Verified container images** — the Dockerfile and both compose files are
-  written and unverified: there is no container runtime on the machine they
-  were written on. The Go side of the local stack is verified end to end.
+  written and unverified. A container runtime now exists on the machine
+  (colima), so this is no longer blocked on tooling — only on being run. The
+  Go side of the local stack is verified end to end.
 - **The integration tier, actually run** — the tests exist and are wired into
   CI against real Postgres, ClickHouse and MinIO. They have never executed
   locally, for the same reason.
