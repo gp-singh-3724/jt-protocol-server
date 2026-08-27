@@ -118,9 +118,10 @@ func (m *Machine) dispatch(ev FrameReceived, h jt808.Header) []Action {
 		// The terminal is answering something we sent. Correlation is by the
 		// serial it echoes, paired with the epoch current when we assigned it.
 		return []Action{CompleteCommand{
-			Serial: body.AckSerial,
-			Epoch:  m.epochFor(body.AckSerial),
-			Result: body.Result,
+			CommandID: m.commandFor(body.AckSerial),
+			Serial:    body.AckSerial,
+			Epoch:     m.epochFor(body.AckSerial),
+			Result:    body.Result,
 		}}
 
 	case *jt808.MultimediaEvent, *jt808.MultimediaUpload:
@@ -299,10 +300,11 @@ func (m *Machine) dispatch(ev FrameReceived, h jt808.Header) []Action {
 // device's parameters" is the least useful half of the answer.
 func (m *Machine) answer(ackSerial uint16, body jt808.Body) []Action {
 	return []Action{CompleteCommand{
-		Serial:   ackSerial,
-		Epoch:    m.epochFor(ackSerial),
-		Result:   resultOf(body),
-		Response: body,
+		CommandID: m.commandFor(ackSerial),
+		Serial:    ackSerial,
+		Epoch:     m.epochFor(ackSerial),
+		Result:    resultOf(body),
+		Response:  body,
 	}}
 }
 
@@ -541,12 +543,34 @@ func (m *Machine) ack(h jt808.Header, result uint8) Action {
 
 // send allocates a serial and builds a Send action.
 func (m *Machine) send(body jt808.Body, commandID string) Action {
+	serial := m.nextSerial()
+	if commandID != "" {
+		// Remember which command this serial belongs to, so the reply can name
+		// it. A terminal answers with a serial and nothing else; without this
+		// the completion is anonymous and anything downstream that keys on the
+		// command — the audit trail, the instance waiting on the outcome — has
+		// only the serial to go on, and a serial is meaningless outside this
+		// one connection.
+		m.outstanding[serial%outstandingSlots] = outstandingCommand{
+			serial: serial, id: commandID, valid: true,
+		}
+	}
 	return Send{
 		Body:      body,
-		Serial:    m.nextSerial(),
+		Serial:    serial,
 		Epoch:     m.epoch,
 		CommandID: commandID,
 	}
+}
+
+// commandFor returns the command a serial was issued for, if this connection
+// still remembers it.
+func (m *Machine) commandFor(serial uint16) string {
+	slot := m.outstanding[serial%outstandingSlots]
+	if slot.valid && slot.serial == serial {
+		return slot.id
+	}
+	return ""
 }
 
 // epochFor returns the epoch a serial was most likely issued under.

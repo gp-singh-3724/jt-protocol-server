@@ -118,7 +118,30 @@ var DefaultConfig = Config{
 //
 // It is owned by exactly one goroutine — the connection's read loop — and is
 // not safe for concurrent use.
+// outstandingSlots bounds what a connection remembers about the commands it
+// has sent.
+//
+// A fixed ring indexed by the low bits of the serial, like the reassembly and
+// acknowledgement tables elsewhere: platform-issued commands outstanding on one
+// connection are few, serials are sequential, and overwriting a slot means the
+// command 64 serials ago was never answered and its identity is worth nothing.
+// Nothing to evict, nothing to leak.
+const outstandingSlots = 64
+
+type outstandingCommand struct {
+	serial uint16
+	id     string
+	valid  bool
+}
+
+// Machine is a terminal session state machine.
+//
+// It is owned by exactly one goroutine — the connection's read loop — and is
+// not safe for concurrent use.
 type Machine struct {
+	// outstanding maps recent serials back to the commands they carried.
+	outstanding [outstandingSlots]outstandingCommand
+
 	cfg Config
 
 	state  State

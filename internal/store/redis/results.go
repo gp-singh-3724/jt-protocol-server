@@ -106,19 +106,20 @@ func (r *Results) publish(ctx context.Context, issuer string, o outcome) error {
 // without importing this package.
 type Sender struct {
 	results *Results
-	// issuerFor resolves which instance is waiting on a command. The gateway
-	// learns it from the routed command itself.
-	issuerFor func(commandID string) string
+	// issuerFor resolves which instance is waiting on an outcome. The gateway
+	// learns it from the routed command itself; the device is the fallback for
+	// replies that name no command.
+	issuerFor func(commandID, device string) string
 }
 
 // NewSender returns a CommandSink that reports over Redis.
-func (r *Results) NewSender(issuerFor func(commandID string) string) *Sender {
+func (r *Results) NewSender(issuerFor func(commandID, device string) string) *Sender {
 	return &Sender{results: r, issuerFor: issuerFor}
 }
 
 // Sent implements gateway.CommandSink.
 func (s *Sender) Sent(ctx context.Context, ev gateway.CommandSent) {
-	_ = s.results.publish(ctx, s.issuerFor(ev.CommandID), outcome{
+	_ = s.results.publish(ctx, s.issuerFor(ev.CommandID, string(ev.Device)), outcome{
 		Kind: "sent", CommandID: ev.CommandID, Device: string(ev.Device),
 		Serial: ev.Serial, Epoch: ev.Epoch,
 	})
@@ -138,7 +139,7 @@ func (s *Sender) Complete(ctx context.Context, res gateway.CommandResult) {
 			o.Body = body
 		}
 	}
-	_ = s.results.publish(ctx, s.issuerFor(res.CommandID), o)
+	_ = s.results.publish(ctx, s.issuerFor(res.CommandID, string(res.Device)), o)
 }
 
 // Consume delivers results addressed to this instance until ctx is cancelled.

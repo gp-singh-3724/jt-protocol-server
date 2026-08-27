@@ -68,9 +68,13 @@ func TestSuperviseWaitsForTCPReadiness(t *testing.T) {
 		{
 			name: "listener",
 			// Listens only after a delay, so a supervisor that did not wait
-			// would start the next component against a closed port. It
-			// re-accepts, because the readiness probe itself is a connection.
-			args:     script(`sleep 0.3; while :; do nc -l ` + port + ` </dev/null >/dev/null 2>&1; done`),
+			// would start the next component against a closed port.
+			//
+			// -k rather than a shell loop around `nc -l`: the readiness probe
+			// is itself a connection, and a loop leaves a gap between accepts
+			// that the dependent can land in — which fails this test for a
+			// reason that has nothing to do with what it checks.
+			args:     script(`sleep 0.3; nc -k -l ` + port + ` </dev/null >/dev/null 2>&1`),
 			readyTCP: "127.0.0.1:" + port,
 		},
 		{
@@ -95,6 +99,14 @@ func requireNetcat(t *testing.T) {
 	if _, err := exec.LookPath("nc"); err != nil {
 		t.Skip("nc is not installed; this test needs a listener it can start from a shell")
 	}
+	// Not every netcat keeps the socket open across connections, and without
+	// that this test is racy rather than wrong. Skipping beats a flake.
+	probe := exec.CommandContext(t.Context(), "nc", "-k", "-l", "0")
+	if err := probe.Start(); err != nil {
+		t.Skip("this netcat cannot keep a socket open across connections")
+	}
+	_ = probe.Process.Kill()
+	_, _ = probe.Process.Wait()
 }
 
 func TestSuperviseReportsAComponentThatNeverListens(t *testing.T) {

@@ -184,7 +184,7 @@ func runGateway(args []string) error {
 	// advance: the API finds them in the registry, keyed by device.
 	if router != nil {
 		consumer := router.StartConsumer(ctx, srv.ID(), func(d redisstore.Delivery) {
-			issuers.put(d.CommandID, d.Issuer)
+			issuers.put(d.CommandID, string(d.Device), d.Issuer)
 			if !srv.Deliver(d.Device, d.CommandID, d.Body) {
 				// The registry said this instance held the socket and it does
 				// not, so the device moved between the lookup and the routing.

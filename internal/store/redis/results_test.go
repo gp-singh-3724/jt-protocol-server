@@ -22,7 +22,7 @@ func TestAnOutcomeReachesTheInstanceThatIssuedTheCommand(t *testing.T) {
 	_, client := newRedis(t)
 
 	results := redisstore.NewResults(client, redisstore.ResultOptions{BlockFor: 50 * time.Millisecond})
-	sender := results.NewSender(func(string) string { return "api-abcd1234" })
+	sender := results.NewSender(func(string, string) string { return "api-abcd1234" })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -76,7 +76,7 @@ func TestASeriallessAnswerKeepsTheCommandItNames(t *testing.T) {
 	_, client := newRedis(t)
 
 	results := redisstore.NewResults(client, redisstore.ResultOptions{BlockFor: 50 * time.Millisecond})
-	sender := results.NewSender(func(string) string { return "api-1" })
+	sender := results.NewSender(func(string, string) string { return "api-1" })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -122,7 +122,7 @@ func TestAnOutcomeWithNoIssuerIsDropped(t *testing.T) {
 	// gone. There is nobody to tell, and writing it anywhere would be a stream
 	// nothing ever drains.
 	results := redisstore.NewResults(client, redisstore.ResultOptions{})
-	sender := results.NewSender(func(string) string { return "" })
+	sender := results.NewSender(func(string, string) string { return "" })
 	sender.Complete(t.Context(), gateway.CommandResult{CommandID: "orphan", Result: jt808.ResultOK})
 
 	keys, err := client.Keys(t.Context(), redisstore.ResultPrefix+"*").Result()

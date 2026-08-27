@@ -27,23 +27,56 @@ type issuerTable struct {
 	limit int
 	by    map[string]string
 	order []string
+	// byDevice is the fallback for replies that name no command.
+	//
+	// Several 2019 answers — terminal attributes, driver identity, the area
+	// readback — echo nothing of the request, so the gateway cannot know which
+	// command they settle; the dispatcher works that out from what it has in
+	// flight. But the outcome still has to be addressed to someone, and the
+	// only fact available is the device it came from. The most recent instance
+	// to command that device is the right guess, and a wrong one costs a
+	// timeout on a command that was answered — never a wrong answer to the
+	// wrong caller, because the dispatcher matches on identifier at the far
+	// end.
+	byDevice    map[string]string
+	deviceOrder []string
 }
 
 func newIssuerTable(limit int) *issuerTable {
 	if limit <= 0 {
 		limit = maxTrackedIssuers
 	}
-	return &issuerTable{limit: limit, by: make(map[string]string, limit)}
+	return &issuerTable{
+		limit:    limit,
+		by:       make(map[string]string, limit),
+		byDevice: make(map[string]string, limit),
+	}
 }
 
-// put records who is waiting on a command.
-func (t *issuerTable) put(commandID, issuer string) {
-	if commandID == "" || issuer == "" {
+// put records who is waiting on a command, and on that device's next
+// serial-less answer.
+func (t *issuerTable) put(commandID, device, issuer string) {
+	if issuer == "" {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	if device != "" {
+		if _, seen := t.byDevice[device]; !seen {
+			t.deviceOrder = append(t.deviceOrder, device)
+		}
+		t.byDevice[device] = issuer
+		for len(t.deviceOrder) > t.limit {
+			oldest := t.deviceOrder[0]
+			t.deviceOrder = t.deviceOrder[1:]
+			delete(t.byDevice, oldest)
+		}
+	}
+
+	if commandID == "" {
+		return
+	}
 	if _, seen := t.by[commandID]; !seen {
 		t.order = append(t.order, commandID)
 	}
@@ -56,11 +89,16 @@ func (t *issuerTable) put(commandID, issuer string) {
 	}
 }
 
-// get returns the instance waiting on a command, or empty if none is.
-func (t *issuerTable) get(commandID string) string {
+// get returns the instance waiting on a command, falling back to the last one
+// to command this device when the reply names no command.
+func (t *issuerTable) get(commandID, device string) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.by[commandID]
+
+	if issuer, ok := t.by[commandID]; ok && commandID != "" {
+		return issuer
+	}
+	return t.byDevice[device]
 }
 
 // instanceSuffix returns a short random identifier for this process.
