@@ -29,6 +29,7 @@ func runWorker(args []string) error {
 	group := fs.String("group", "jt-worker", "consumer group; instances sharing it split the partitions")
 	clickhouse := fs.String("clickhouse", "127.0.0.1:9000", "comma-separated ClickHouse addresses")
 	chDatabase := fs.String("clickhouse-db", "jt", "ClickHouse database")
+	chUser := fs.String("clickhouse-user", "default", "ClickHouse user")
 	postgres := fs.String("postgres", "", "Postgres DSN; empty runs telemetry-only")
 	snapshotRoot := fs.String("snapshot-root", "", "filesystem root for snapshots; empty discards them")
 	batchRows := fs.Int("batch-rows", 5000, "telemetry rows per batch")
@@ -49,7 +50,7 @@ func runWorker(args []string) error {
 
 	telemetry, err := ch.New(ch.Options{
 		Addrs: strings.Split(*clickhouse, ","), Database: *chDatabase,
-		Username: "default", Compression: true,
+		Username: *chUser, Password: os.Getenv(clickhousePasswordEnv), Compression: true,
 	})
 	if err != nil {
 		return err

@@ -91,20 +91,24 @@ services:
     depends_on:
       kafka: {condition: service_healthy}
     entrypoint: ["/bin/sh", "-c"]
-    command: >
-      '
-      set -e;
-      create() {
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092
-          --create --if-not-exists --topic "$$1" --partitions "$$2" --replication-factor 1;
-      };
-      create jt.telemetry.location.v1 12;
-      create jt.alarm.event.v1 6;
-      create jt.device.lifecycle.v1 6;
-      create jt.media.upload.v1 3;
-      create jt.device.passthrough.v1 3;
-      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list;
-      '
+    # A literal block, not a folded one. YAML's ">" does not fold lines that are
+    # more indented than the first, so a wrapped command reaches the shell as
+    # two commands — which is exactly how this failed the first time it ran:
+    # kafka-topics.sh was invoked with no action and printed its usage.
+    # A single-element list, so the whole script reaches `sh -c` as one
+    # argument. A plain scalar here is shell-split by compose and rejected.
+    command:
+      - |
+        set -e
+        create() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$1" --partitions "$$2" --replication-factor 1
+        }
+        create jt.telemetry.location.v1 12
+        create jt.alarm.event.v1 6
+        create jt.device.lifecycle.v1 6
+        create jt.media.upload.v1 3
+        create jt.device.passthrough.v1 3
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
     restart: "no"
 
   clickhouse:
@@ -114,6 +118,9 @@ services:
       CLICKHOUSE_USER: jt
       CLICKHOUSE_PASSWORD: jt
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      # Creating a user means the default one no longer works, so every client
+      # must present these. The components read the password from
+      # JT_CLICKHOUSE_PASSWORD; see docker-compose.full.yml.
     ports:
       - "9000:9000"   # native protocol, which is what the worker and API use
       - "8123:8123"   # HTTP, for poking at it with curl
@@ -149,14 +156,13 @@ services:
     depends_on:
       minio: {condition: service_healthy}
     entrypoint: ["/bin/sh", "-c"]
-    command: >
-      '
-      mc alias set local http://minio:9000 jtminio jtminio123;
-      mc mb --ignore-existing local/jt-snapshots;
-      mc mb --ignore-existing local/jt-attachments;
-      mc mb --ignore-existing local/jt-wirelogs;
-      mc ls local;
-      '
+    command:
+      - |
+        mc alias set local http://minio:9000 jtminio jtminio123
+        mc mb --ignore-existing local/jt-snapshots
+        mc mb --ignore-existing local/jt-attachments
+        mc mb --ignore-existing local/jt-firmware
+        mc ls local
     restart: "no"
 
 volumes:

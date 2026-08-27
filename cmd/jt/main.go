@@ -9,6 +9,16 @@ import (
 	"os"
 )
 
+// clickhousePasswordEnv names the environment variable holding the ClickHouse
+// password.
+//
+// An environment variable rather than a flag, because a flag is visible in
+// `ps` output to every user on the machine and ends up in shell history and
+// process listings. Postgres takes its credentials inside a DSN for the same
+// reason it always has, and that DSN has the same exposure — which is worth
+// fixing separately and is not worth making worse here.
+const clickhousePasswordEnv = "JT_CLICKHOUSE_PASSWORD" //nolint:gosec // G101: an env var name, not a credential
+
 // version is set at build time via -ldflags -X main.version=<sha>.
 var version = "dev"
 

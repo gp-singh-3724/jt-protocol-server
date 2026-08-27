@@ -173,12 +173,88 @@ CREATE TABLE IF NOT EXISTS device_status (
 );
 `
 
-// Migrate applies the schema.
+// DefaultTenant is the tenant a device is provisioned into when none is named.
+//
+// It exists because devices carry a foreign key to tenants and nothing else
+// creates one: without a seeded tenant a fresh database accepts no devices at
+// all, and the platform is unusable until somebody writes SQL by hand. The
+// seed makes a single-tenant deployment — which is every deployment until it
+// is not — work out of the box.
+const DefaultTenant = "default"
+
+// Migrate applies the schema and seeds the default tenant.
 func (s *Store) Migrate(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, Schema); err != nil {
 		return fmt.Errorf("pg: migrate: %w", err)
 	}
+	// Idempotent, and deliberately does not overwrite: an operator who has
+	// edited the default tenant's snapshot allowance must not have it reset by
+	// the next deploy.
+	if _, err := s.pool.Exec(ctx, `
+		INSERT INTO tenants (id, name) VALUES ($1, $2)
+		ON CONFLICT (id) DO NOTHING`, DefaultTenant, "Default"); err != nil {
+		return fmt.Errorf("pg: seed default tenant: %w", err)
+	}
 	return nil
+}
+
+// Tenant is an account devices belong to.
+type Tenant struct {
+	ID   string
+	Name string
+	// SnapshotImagesPerHour is the hourly ceiling for uploaded stills. Zero
+	// means the feature is off, so it cannot cost anything by accident.
+	SnapshotImagesPerHour  int
+	SnapshotMinIntervalSec int
+	SnapshotMaxImageBytes  int
+}
+
+// UpsertTenant creates or updates a tenant.
+func (s *Store) UpsertTenant(ctx context.Context, t Tenant) error {
+	if t.ID == "" {
+		return errors.New("pg: a tenant needs an identifier")
+	}
+	if t.Name == "" {
+		t.Name = t.ID
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO tenants (id, name, snapshot_images_per_hour,
+		                     snapshot_min_interval_sec, snapshot_max_image_bytes)
+		VALUES ($1,$2,$3,COALESCE(NULLIF($4,0),60),COALESCE(NULLIF($5,0),2097152))
+		ON CONFLICT (id) DO UPDATE SET
+			name                      = EXCLUDED.name,
+			snapshot_images_per_hour  = EXCLUDED.snapshot_images_per_hour,
+			snapshot_min_interval_sec = EXCLUDED.snapshot_min_interval_sec,
+			snapshot_max_image_bytes  = EXCLUDED.snapshot_max_image_bytes`,
+		t.ID, t.Name, t.SnapshotImagesPerHour,
+		t.SnapshotMinIntervalSec, t.SnapshotMaxImageBytes)
+	if err != nil {
+		return fmt.Errorf("pg: upsert tenant %s: %w", t.ID, err)
+	}
+	return nil
+}
+
+// Tenants lists every tenant.
+func (s *Store) Tenants(ctx context.Context) ([]Tenant, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, name, snapshot_images_per_hour,
+		       snapshot_min_interval_sec, snapshot_max_image_bytes
+		FROM tenants ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("pg: list tenants: %w", err)
+	}
+	defer rows.Close()
+
+	var out []Tenant
+	for rows.Next() {
+		var t Tenant
+		if err := rows.Scan(&t.ID, &t.Name, &t.SnapshotImagesPerHour,
+			&t.SnapshotMinIntervalSec, &t.SnapshotMaxImageBytes); err != nil {
+			return nil, fmt.Errorf("pg: scan tenant: %w", err)
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 // Device is a provisioned terminal.
@@ -200,6 +276,12 @@ type Device struct {
 
 // UpsertDevice provisions or updates a device.
 func (s *Store) UpsertDevice(ctx context.Context, d Device) error {
+	// An unnamed tenant means the single-tenant case, which is every
+	// deployment until it is not. Leaving it empty would fail the foreign key
+	// with a message about a constraint rather than about provisioning.
+	if d.TenantID == "" {
+		d.TenantID = DefaultTenant
+	}
 	_, err := s.pool.Exec(ctx, `
 INSERT INTO devices (imei, tenant_id, wire_id, sim_1078, variant, profile, plate, msisdn, firmware, disabled)
 VALUES ($1,$2,$3,NULLIF($4,''),$5,$6,NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),$10)

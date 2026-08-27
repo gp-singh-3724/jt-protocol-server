@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ func runAPI(args []string) error {
 	postgres := fs.String("postgres", "", "Postgres DSN for fleet state")
 	clickhouse := fs.String("clickhouse", "", "comma-separated ClickHouse addresses for history")
 	chDatabase := fs.String("clickhouse-db", "jt", "ClickHouse database")
+	chUser := fs.String("clickhouse-user", "default", "ClickHouse user")
 	redisAddr := fs.String("redis", "", "Redis address for session lookup and command routing")
 	commandTimeout := fs.Duration("command-timeout", 30*time.Second, "how long to wait for a terminal to acknowledge")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
@@ -70,7 +72,7 @@ func runAPI(args []string) error {
 	if *clickhouse != "" {
 		telemetry, err := ch.New(ch.Options{
 			Addrs: strings.Split(*clickhouse, ","), Database: *chDatabase,
-			Username: "default", Compression: true,
+			Username: *chUser, Password: os.Getenv(clickhousePasswordEnv), Compression: true,
 		})
 		if err != nil {
 			return err

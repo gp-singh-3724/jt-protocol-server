@@ -22,6 +22,11 @@ x-jt: &jt
   restart: unless-stopped
   environment:
     TZ: UTC
+    # The compose file creates a ClickHouse user, so the default one no longer
+    # works and every client must present these. The password is an
+    # environment variable rather than a flag because a flag is visible in
+    # `ps` to every user on the machine.
+    JT_CLICKHOUSE_PASSWORD: jt
   depends_on:
     postgres: {condition: service_healthy}
     redis: {condition: service_healthy}
@@ -35,6 +40,7 @@ services:
       - worker
       - -brokers=kafka:29092
       - -clickhouse=clickhouse:9000
+      - -clickhouse-user=jt
       - -postgres=postgres://jt:jt@postgres:5432/jt?sslmode=disable
       - -log-format=text
 
@@ -70,6 +76,7 @@ services:
       - -addr=:8080
       - -postgres=postgres://jt:jt@postgres:5432/jt?sslmode=disable
       - -clickhouse=clickhouse:9000
+      - -clickhouse-user=jt
       - -redis=redis:6379
       - -log-format=text
     ports: ["8080:8080"]

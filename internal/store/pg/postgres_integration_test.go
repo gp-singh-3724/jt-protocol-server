@@ -38,6 +38,13 @@ func newStore(t *testing.T) *pg.Store {
 	if err := store.Migrate(ctx); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	// Devices carry a foreign key to tenants, so a test that provisions one
+	// has to create the tenant it names — the same as an operator does.
+	if err := store.UpsertTenant(context.Background(), pg.Tenant{
+		ID: "t-test", Name: "Integration test",
+	}); err != nil {
+		t.Fatalf("UpsertTenant: %v", err)
+	}
 	t.Cleanup(store.Close)
 	return store
 }
@@ -167,5 +174,51 @@ func TestMissingDeviceIsNotFound(t *testing.T) {
 	_, err := store.DeviceByIMEI(context.Background(), "000000000000001")
 	if !errors.Is(err, pg.ErrNotFound) {
 		t.Errorf("error = %v, want ErrNotFound", err)
+	}
+}
+
+// TestAFreshDatabaseAcceptsADeviceImmediately is the first-run case.
+//
+// Devices carry a foreign key to tenants and nothing but Migrate creates one,
+// so without the seeded default a fresh deployment accepts no devices at all
+// and the platform is unusable until somebody writes SQL by hand. That is what
+// this pins.
+func TestAFreshDatabaseAcceptsADeviceImmediately(t *testing.T) {
+	store := newStore(t)
+	ctx := context.Background()
+
+	imei := jtid.IMEI("861234567890999")
+	if err := store.UpsertDevice(ctx, pg.Device{
+		IMEI: imei, WireID: jtid.DeviceID808(imei), Variant: "front",
+	}); err != nil {
+		t.Fatalf("provisioning into a fresh database: %v", err)
+	}
+
+	got, err := store.DeviceByIMEI(ctx, imei)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TenantID != pg.DefaultTenant {
+		t.Errorf("tenant = %q, want the seeded default %q", got.TenantID, pg.DefaultTenant)
+	}
+
+	tenants, err := store.Tenants(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, tn := range tenants {
+		if tn.ID == pg.DefaultTenant {
+			found = true
+			// Off by default: snapshot ingest costs money per image and must
+			// be asked for.
+			if tn.SnapshotImagesPerHour != 0 {
+				t.Errorf("default tenant allows %d images/hour, want 0",
+					tn.SnapshotImagesPerHour)
+			}
+		}
+	}
+	if !found {
+		t.Error("Migrate did not seed the default tenant")
 	}
 }
