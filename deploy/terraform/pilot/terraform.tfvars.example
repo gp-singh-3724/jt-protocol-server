@@ -1,0 +1,16 @@
+# cp terraform.tfvars.example terraform.tfvars, then edit.
+# terraform.tfvars is gitignored: admin_cidrs is your home address.
+
+# Your public IP as a /32. Find it with: curl -s ifconfig.me
+# The API and console have no authentication yet - this list is the only guard.
+admin_cidrs = ["203.0.113.4/32"]
+
+# Empty means no SSH at all; reach the box with AWS SSM instead.
+# ssh_public_key = "ssh-ed25519 AAAA... you@mac"
+
+# t4g.large carries the 1,000-device pilot. Step up before a load run.
+# instance_type = "t4g.xlarge"
+
+# false runs Postgres on the instance and saves ~USD 15/mo, at the cost of
+# losing the device registry with the instance.
+# enable_rds = true

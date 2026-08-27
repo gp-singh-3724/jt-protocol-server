@@ -13,3 +13,10 @@ deploy/compose/.data/
 
 # Local stack scratch: provisioning, wire logs, snapshots.
 var/
+
+# Terraform: state carries the database password, tfvars carries admin addresses
+**/.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+*.tfplan
