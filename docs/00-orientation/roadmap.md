@@ -49,13 +49,9 @@ its own load generator. Treat it as a floor.
   EKS shape the platform decision calls for is not written, and deliberately
   so: it costs USD 400–600/month idle, and the vendor identity question below
   gates the media tier it would carry.
-- **Verified container images** — the Dockerfile and both compose files are
-  written and unverified. A container runtime now exists on the machine
-  (colima), so this is no longer blocked on tooling — only on being run. The
-  Go side of the local stack is verified end to end.
-- **The integration tier, actually run** — the tests exist and are wired into
-  CI against real Postgres, ClickHouse and MinIO. They have never executed
-  locally, for the same reason.
+- **A multi-architecture image** — the image builds and runs, but only for
+  arm64, which is what this machine and the Graviton instance in
+  `deploy/terraform/pilot` both are. It has never been built for amd64.
 - **An SMS carrier** — `jt smsgw` renders commands and refuses to send them.
   Choosing a provider is a business decision; the transport behind it is an
   afternoon once made.
@@ -76,7 +72,10 @@ Two questions gate real work, and neither can be answered from the specification
 In rough order of what would hurt most if skipped:
 
 1. **Get one device of each variant onto a bench.** Everything up to that point is tested against a reading of the standard, which is a hypothesis. Capture frames, promote them into `testdata/capture/`, and let them start seeding the fuzzer.
-2. **Install a container runtime** and build the integration tier. There is none on the current machine, so nothing has been tested against real Redis, Kafka or ClickHouse.
+2. **Run the stack under Compose, not just the test tier.** The adapters are now
+   proven against real Redis, Kafka, ClickHouse, Postgres and MinIO, but
+   `docker-compose.full.yml` — startup ordering, signal handling, the things
+   that only appear under a runtime — has still never been brought up.
 3. **Confirm what a terminal actually names its attachment files.** Manifests
    are indexed by declared filename because the attachment connection carries
    nothing else, and two vehicles claiming one name inside a window resolve to
