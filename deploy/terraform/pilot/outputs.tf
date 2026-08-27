@@ -28,3 +28,23 @@ output "postgres_dsn" {
   value       = var.enable_rds ? "postgres://jt:${random_password.db[0].result}@${aws_db_instance.main[0].endpoint}/jt?sslmode=require" : "rds disabled - postgres runs on the instance"
   sensitive   = true
 }
+
+output "ecr_repository" {
+  description = "Push the image here. scripts/deploy-pilot.sh reads this."
+  value       = aws_ecr_repository.platform.repository_url
+}
+
+output "instance_id" {
+  description = "Target for SSM. scripts/deploy-pilot.sh reads this."
+  value       = aws_instance.platform.id
+}
+
+output "region" {
+  value = var.region
+}
+
+output "clickhouse_password" {
+  description = "Read with: terraform output -raw clickhouse_password"
+  value       = random_password.clickhouse.result
+  sensitive   = true
+}

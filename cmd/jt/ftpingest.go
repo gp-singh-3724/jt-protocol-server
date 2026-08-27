@@ -9,7 +9,6 @@ import (
 
 	"github.com/gurpreetsingh/jt-protocol-server/internal/app"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/ingest/ftp"
-	"github.com/gurpreetsingh/jt-protocol-server/internal/store/blob"
 )
 
 // runFTPIngest wires and runs the upload service that 0x9206 points terminals at.
@@ -23,7 +22,7 @@ func runFTPIngest(args []string) error {
 	passiveHost := fs.String("passive-host", "127.0.0.1", "address advertised to terminals for data connections")
 	portLow := fs.Int("passive-port-low", 0, "lowest data port; zero uses ephemeral ports")
 	portHigh := fs.Int("passive-port-high", 0, "highest data port")
-	root := fs.String("root", "", "filesystem root for stored recordings; empty keeps them in memory")
+	blobs := registerBlobFlags(fs, "root", "filesystem root for stored recordings; a terminated instance takes them with it")
 	maxFile := fs.Int64("max-file-bytes", 512<<20, "per-upload size ceiling")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
 	logFormat := fs.String("log-format", "json", "json or text")
@@ -35,16 +34,12 @@ func runFTPIngest(args []string) error {
 
 	log := app.Logger(*logLevel, *logFormat)
 
-	var store blob.Store
-	if *root == "" {
-		log.Warn("no --root given; uploads are kept in memory and lost on restart")
-		store = blob.NewMemory(nil)
-	} else {
-		dir, err := blob.NewDir(*root, nil)
-		if err != nil {
-			return err
-		}
-		store = dir
+	ctx, stop := app.SignalContext(context.Background())
+	defer stop()
+
+	store, err := blobs.open(ctx, log, "device file uploads")
+	if err != nil {
+		return err
 	}
 
 	// Credentials are issued per 0x9206 instruction in production, because that
@@ -64,9 +59,6 @@ func runFTPIngest(args []string) error {
 	if err != nil {
 		return err
 	}
-
-	ctx, stop := app.SignalContext(context.Background())
-	defer stop()
 
 	admin := app.NewAdmin(app.AdminConfig{Addr: *adminAddr, Pprof: *pprofOn}, log)
 	admin.Stat("ftp", func() any {

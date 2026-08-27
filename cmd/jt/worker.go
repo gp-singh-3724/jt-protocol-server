@@ -11,7 +11,6 @@ import (
 
 	"github.com/gurpreetsingh/jt-protocol-server/internal/app"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/ingest/snapshot"
-	"github.com/gurpreetsingh/jt-protocol-server/internal/store/blob"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/ch"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/pg"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/worker"
@@ -31,7 +30,7 @@ func runWorker(args []string) error {
 	chDatabase := fs.String("clickhouse-db", "jt", "ClickHouse database")
 	chUser := fs.String("clickhouse-user", "default", "ClickHouse user")
 	postgres := fs.String("postgres", "", "Postgres DSN; empty runs telemetry-only")
-	snapshotRoot := fs.String("snapshot-root", "", "filesystem root for snapshots; empty discards them")
+	blobs := registerBlobFlags(fs, "snapshot-root", "filesystem root for uploaded stills; a terminated instance takes them with it")
 	batchRows := fs.Int("batch-rows", 5000, "telemetry rows per batch")
 	batchAge := fs.Duration("batch-age", 2*time.Second, "flush a partial batch after this long")
 	statusInterval := fs.Duration("status-interval", 5*time.Second, "minimum gap between status writes per device")
@@ -89,8 +88,8 @@ func runWorker(args []string) error {
 		log.Warn("no --postgres given; running telemetry-only, no status or alarm feed")
 	}
 
-	if *snapshotRoot != "" {
-		store, err := blob.NewDir(*snapshotRoot, nil)
+	if blobs.bucket != "" || blobs.root != "" {
+		store, err := blobs.open(ctx, log, "uploaded stills")
 		if err != nil {
 			return err
 		}
@@ -99,7 +98,7 @@ func runWorker(args []string) error {
 		// means nothing is stored until a tenant is given an allowance.
 		tenants := snapshot.NewStaticTenants(snapshot.DefaultQuota)
 		opts.Snapshots = snapshot.NewIngest(store, snapshot.NewController(tenants), log, nil)
-		log.Info("snapshot ingest enabled", "root", *snapshotRoot)
+		log.Info("snapshot ingest enabled")
 	}
 
 	w, err := worker.New(worker.Config{

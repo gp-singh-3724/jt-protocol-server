@@ -43,15 +43,23 @@ its own load generator. Treat it as a floor.
 
 ## Not built
 
-- **AWS infrastructure, provisioned** — `deploy/terraform/pilot` exists,
-  validates and describes the pilot shape in `ap-south-1`: one instance, one
-  database, one bucket. Nothing has been applied, so no resource exists. The
+- **AWS infrastructure, provisioned** — `deploy/terraform/pilot` now plans
+  clean against the real account: 29 resources, including the registry, the
+  compose file rendered into user-data, and the systemd units that start the
+  platform. `scripts/deploy-pilot.sh` builds for arm64, pushes and restarts
+  over SSM. Nothing has been applied, so no resource exists — that step needs
+  `admin_cidrs`, which is a decision rather than a default. The
   EKS shape the platform decision calls for is not written, and deliberately
   so: it costs USD 400–600/month idle, and the vendor identity question below
   gates the media tier it would carry.
 - **A multi-architecture image** — the image builds and runs, but only for
   arm64, which is what this machine and the Graviton instance in
-  `deploy/terraform/pilot` both are. It has never been built for amd64.
+  `deploy/terraform/pilot` both are. It has never been built for amd64, and
+  buildx is not installed here, so an Intel machine cannot build for the pilot
+  today. `scripts/deploy-pilot.sh` refuses rather than pushing the wrong one.
+- **Remote Terraform state** — state is a local file holding two passwords in
+  clear. Losing it orphans every resource; it cannot be shared. Move it to S3
+  with locking before a second person touches this.
 - **An SMS carrier** — `jt smsgw` renders commands and refuses to send them.
   Choosing a provider is a business decision; the transport behind it is an
   afternoon once made.

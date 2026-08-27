@@ -62,6 +62,31 @@ resource "aws_iam_instance_profile" "instance" {
   role = aws_iam_role.instance.name
 }
 
+locals {
+  # The password ClickHouse runs with on the instance. It never leaves the box —
+  # ClickHouse is not exposed — but a default of "no password" on something
+  # holding vehicle tracks is not a default worth having.
+  ch_password = random_password.clickhouse.result
+
+  compose_file = templatefile("${path.module}/../../compose/docker-compose.pilot.yml.tftpl", {
+    image        = "${aws_ecr_repository.platform.repository_url}:latest"
+    region       = var.region
+    ch_password  = random_password.clickhouse.result
+    bucket       = aws_s3_bucket.blobs.bucket
+    postgres_dsn = var.enable_rds ? "postgres://jt:${random_password.db[0].result}@${aws_db_instance.main[0].endpoint}/jt?sslmode=require" : "postgres://jt:jt@postgres:5432/jt?sslmode=disable"
+    # The FTP data channel advertises an address the terminal must reach, and
+    # behind NAT that is the elastic IP rather than anything the container can
+    # see. A wrong value here fails only on upload, long after everything else
+    # looks healthy.
+    public_ip = aws_eip.platform.public_ip
+  })
+}
+
+resource "random_password" "clickhouse" {
+  length  = 32
+  special = false
+}
+
 resource "aws_instance" "platform" {
   ami                    = data.aws_ami.al2023_arm.id
   instance_type          = var.instance_type
@@ -82,31 +107,12 @@ resource "aws_instance" "platform" {
     http_endpoint = "enabled"
   }
 
-  user_data = <<-EOF
-    #!/bin/bash
-    set -euxo pipefail
-
-    dnf update -y
-    dnf install -y docker git
-    systemctl enable --now docker
-    usermod -aG docker ec2-user
-
-    mkdir -p /usr/local/lib/docker/cli-plugins
-    curl -fsSL \
-      https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 \
-      -o /usr/local/lib/docker/cli-plugins/docker-compose
-    chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
-
-    # The gateway takes a connection ramp on every platform restart: 1,000
-    # terminals reconnecting at once. The default backlog silently drops the
-    # tail while every application counter still reads healthy.
-    echo 'net.core.somaxconn = 4096' > /etc/sysctl.d/99-jt.conf
-    echo 'net.ipv4.tcp_max_syn_backlog = 8192' >> /etc/sysctl.d/99-jt.conf
-    sysctl --system
-
-    mkdir -p /opt/jt/var
-    chown -R ec2-user:ec2-user /opt/jt
-  EOF
+  user_data = templatefile("${path.module}/user-data.sh.tftpl", {
+    region       = var.region
+    registry     = aws_ecr_repository.platform.repository_url
+    compose      = local.compose_file
+    ecr_registry = split("/", aws_ecr_repository.platform.repository_url)[0]
+  })
 
   user_data_replace_on_change = false
 
@@ -116,9 +122,18 @@ resource "aws_instance" "platform" {
 # Terminals are provisioned with the platform address baked into their config.
 # If this address changes, every deployed device must be reconfigured over SMS
 # or by hand. Never let it be ephemeral.
+#
+# Allocated independently of the instance and associated afterwards. Attaching
+# it directly would be simpler and would also be a dependency cycle: the
+# instance's user-data renders a compose file that has to name this address,
+# so the address must exist first.
 resource "aws_eip" "platform" {
-  instance = aws_instance.platform.id
-  domain   = "vpc"
+  domain = "vpc"
 
   tags = { Name = "jt-${var.env}-platform" }
+}
+
+resource "aws_eip_association" "platform" {
+  instance_id   = aws_instance.platform.id
+  allocation_id = aws_eip.platform.id
 }

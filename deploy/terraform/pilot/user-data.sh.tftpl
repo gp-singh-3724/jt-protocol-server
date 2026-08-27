@@ -1,0 +1,96 @@
+#!/bin/bash
+set -euxo pipefail
+
+dnf update -y
+dnf install -y docker git awscli
+systemctl enable --now docker
+usermod -aG docker ec2-user
+
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL \
+  https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+# The gateway takes a connection ramp on every platform restart: 1,000
+# terminals reconnecting at once. The default backlog silently drops the tail
+# while every application counter still reads healthy.
+cat > /etc/sysctl.d/99-jt.conf <<'SYSCTL'
+net.core.somaxconn = 4096
+net.ipv4.tcp_max_syn_backlog = 8192
+SYSCTL
+sysctl --system
+
+mkdir -p /opt/jt/var
+cat > /opt/jt/docker-compose.yml <<'COMPOSE'
+${compose}
+COMPOSE
+chown -R ec2-user:ec2-user /opt/jt
+chmod 640 /opt/jt/docker-compose.yml
+
+# Logging in to the registry is a boot-time step and a periodic one: an ECR
+# token lasts twelve hours, so an instance that is up for a week cannot pull a
+# new image without refreshing it.
+cat > /usr/local/bin/jt-ecr-login <<'LOGIN'
+#!/bin/bash
+set -euo pipefail
+aws ecr get-login-password --region ${region} \
+  | docker login --username AWS --password-stdin ${ecr_registry}
+LOGIN
+chmod 755 /usr/local/bin/jt-ecr-login
+
+cat > /etc/systemd/system/jt-ecr-login.service <<'UNIT'
+[Unit]
+Description=Refresh the ECR credential
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/jt-ecr-login
+UNIT
+
+cat > /etc/systemd/system/jt-ecr-login.timer <<'TIMER'
+[Unit]
+Description=Refresh the ECR credential twice a day
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+TIMER
+
+cat > /etc/systemd/system/jt.service <<'UNIT'
+[Unit]
+Description=jt-protocol-server
+After=docker.service jt-ecr-login.service
+Requires=docker.service
+Wants=jt-ecr-login.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/jt
+ExecStartPre=/usr/local/bin/jt-ecr-login
+ExecStartPre=-/usr/bin/docker compose pull
+ExecStart=/usr/bin/docker compose up -d --remove-orphans
+# The gateway drains sessions on SIGTERM and the drain is bounded at 30s, so
+# the stop timeout has to exceed it or every restart kills the drain halfway
+# and the fleet reconnects in a thundering herd.
+ExecStop=/usr/bin/docker compose down --timeout 45
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now jt-ecr-login.timer
+
+# Enabled but not started: there is no image in the registry until the first
+# deploy pushes one, and a unit that fails on its first boot is a unit somebody
+# has to remember to start later. scripts/deploy-pilot.sh starts it.
+systemctl enable jt.service

@@ -1,0 +1,221 @@
+# The platform, as it runs on the pilot instance.
+#
+# Rendered by Terraform and written to /opt/jt/docker-compose.yml. Do not edit
+# it there — the next deploy overwrites it. Edit the template.
+#
+# What differs from the local stack: Postgres and object storage are managed
+# services, so neither runs here. ClickHouse, Kafka and Redis do, on the same
+# box as the platform, which is the pilot's whole cost argument and its main
+# risk — losing the instance loses the telemetry history, though not the device
+# registry or the evidence.
+
+name: jt
+
+x-jt: &jt
+  image: ${image}
+  restart: unless-stopped
+  environment:
+    TZ: UTC
+    AWS_REGION: ${region}
+  logging:
+    driver: json-file
+    # A gateway at info level is not chatty, but an unbounded log on a 100 GB
+    # root volume is how a box fills up three months after anyone looked.
+    options: {max-size: "50m", max-file: "5"}
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: jt
+      CLICKHOUSE_USER: jt
+      CLICKHOUSE_PASSWORD: ${ch_password}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes: ["clickhouse:/var/lib/clickhouse"]
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping | grep -q Ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options: {max-size: "50m", max-file: "3"}
+
+  kafka:
+    image: apache/kafka:3.9.0
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # Seven days. The worker is the only consumer and keeps up; this is the
+      # window for replaying into a fixed ClickHouse schema.
+      KAFKA_LOG_RETENTION_HOURS: "168"
+      CLUSTER_ID: jt-pilot-cluster-00001
+    volumes: ["kafka:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: {max-size: "50m", max-file: "3"}
+
+  kafka-init:
+    image: apache/kafka:3.9.0
+    depends_on:
+      kafka: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        create() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$1" --partitions "$$2" --replication-factor 1
+        }
+        create jt.telemetry.location.v1 12
+        create jt.alarm.event.v1 6
+        create jt.device.lifecycle.v1 6
+        create jt.media.upload.v1 3
+        create jt.device.passthrough.v1 3
+    restart: "no"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # The registry is rebuilt by devices reconnecting and command streams are
+    # meaningless across a restart, so persistence buys nothing here.
+    command: >
+      redis-server --save "" --appendonly no
+      --maxmemory 512mb --maxmemory-policy noeviction
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "3"}
+
+  worker:
+    <<: *jt
+    depends_on:
+      clickhouse: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+    environment:
+      TZ: UTC
+      AWS_REGION: ${region}
+      JT_CLICKHOUSE_PASSWORD: ${ch_password}
+    command:
+      - worker
+      - -brokers=kafka:29092
+      - -clickhouse=clickhouse:9000
+      - -clickhouse-user=jt
+      - -postgres=${postgres_dsn}
+      - -s3-bucket=${bucket}
+      - -s3-region=${region}
+      - -admin-addr=:9090
+
+  gateway:
+    <<: *jt
+    depends_on:
+      kafka: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    command:
+      - gateway
+      - -addr=:7611
+      - -postgres=${postgres_dsn}
+      - -brokers=kafka:29092
+      - -redis=redis:6379
+      - -wire-log=/var/lib/jt/wire.jsonl
+      - -admin-addr=:9090
+    ports: ["7611:7611"]
+    volumes: ["/opt/jt/var:/var/lib/jt"]
+
+  media:
+    <<: *jt
+    command:
+      - media
+      - -addr=:7800
+      - -whep-addr=:8090
+      - -admin-addr=:9090
+    ports:
+      - "7800:7800"
+      - "8090:8090"
+
+  attach-ingest:
+    <<: *jt
+    depends_on:
+      redis: {condition: service_healthy}
+    command:
+      - attach-ingest
+      - -addr=:7900
+      - -redis=redis:6379
+      - -s3-bucket=${bucket}
+      - -s3-region=${region}
+      - -admin-addr=:9090
+    ports: ["7900:7900"]
+
+  ftp-ingest:
+    <<: *jt
+    command:
+      - ftp-ingest
+      - -addr=:2121
+      - -passive-host=${public_ip}
+      - -s3-bucket=${bucket}
+      - -s3-region=${region}
+      - -admin-addr=:9090
+    ports:
+      - "2121:2121"
+      - "30000-30019:30000-30019"
+
+  api:
+    <<: *jt
+    depends_on:
+      clickhouse: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    environment:
+      TZ: UTC
+      AWS_REGION: ${region}
+      JT_CLICKHOUSE_PASSWORD: ${ch_password}
+    command:
+      - api
+      - -addr=:8080
+      - -postgres=${postgres_dsn}
+      - -clickhouse=clickhouse:9000
+      - -clickhouse-user=jt
+      - -redis=redis:6379
+      - -s3-bucket=${bucket}
+      - -s3-region=${region}
+      - -admin-addr=:9090
+    ports: ["8080:8080"]
+
+  console:
+    <<: *jt
+    depends_on:
+      api: {condition: service_started}
+    command:
+      - console
+      - -addr=:8081
+      - -api=http://api:8080
+      - -media=http://media:8090
+      - -admin-addr=:9090
+    ports: ["8081:8081"]
+
+volumes:
+  clickhouse:
+  kafka:

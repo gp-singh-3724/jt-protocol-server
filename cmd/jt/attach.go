@@ -11,7 +11,6 @@ import (
 
 	"github.com/gurpreetsingh/jt-protocol-server/internal/app"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/ingest/attach"
-	"github.com/gurpreetsingh/jt-protocol-server/internal/store/blob"
 	redisstore "github.com/gurpreetsingh/jt-protocol-server/internal/store/redis"
 )
 
@@ -24,7 +23,7 @@ import (
 func runAttachIngest(args []string) error {
 	fs := flag.NewFlagSet("attach-ingest", flag.ExitOnError)
 	addr := fs.String("addr", ":7900", "listen address handed to terminals in 0x9208")
-	root := fs.String("root", "", "filesystem root for stored evidence; empty keeps it in memory")
+	blobs := registerBlobFlags(fs, "root", "filesystem root for stored evidence; a terminated instance takes it with it")
 	maxFile := fs.Int("max-file-bytes", 16<<20, "per-attachment size ceiling")
 	sessionTTL := fs.Duration("session-ttl", 2*time.Minute, "how long a partial upload is held")
 	redisAddr := fs.String("redis", "", "Redis address holding attachment manifests; empty accepts only locally announced alarms")
@@ -40,16 +39,12 @@ func runAttachIngest(args []string) error {
 	log.Warn("the T/JSATL12 framing this server implements has not been validated against hardware",
 		"action", "obtain a packet capture from each ODM before pointing a fleet at this")
 
-	var store blob.Store
-	if *root == "" {
-		log.Warn("no --root given; evidence is kept in memory and lost on restart")
-		store = blob.NewMemory(nil)
-	} else {
-		dir, err := blob.NewDir(*root, nil)
-		if err != nil {
-			return err
-		}
-		store = dir
+	ctx, stop := app.SignalContext(context.Background())
+	defer stop()
+
+	store, err := blobs.open(ctx, log, "active-safety evidence")
+	if err != nil {
+		return err
 	}
 
 	cfg := attach.DefaultConfig()
@@ -61,9 +56,6 @@ func runAttachIngest(args []string) error {
 	if err != nil {
 		return err
 	}
-
-	ctx, stop := app.SignalContext(context.Background())
-	defer stop()
 
 	var closeRedis []app.Step
 	if *redisAddr != "" {

@@ -13,7 +13,6 @@ import (
 	"github.com/gurpreetsingh/jt-protocol-server/internal/app"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/command"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/httpapi"
-	"github.com/gurpreetsingh/jt-protocol-server/internal/store/blob"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/ch"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/pg"
 	redisstore "github.com/gurpreetsingh/jt-protocol-server/internal/store/redis"
@@ -35,7 +34,7 @@ func runAPI(args []string) error {
 	commandTimeout := fs.Duration("command-timeout", 30*time.Second, "how long to wait for a terminal to acknowledge")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
 	logFormat := fs.String("log-format", "json", "json or text")
-	firmwareRoot := fs.String("firmware-root", "", "directory holding OTA upgrade packages; empty disables the OTA endpoints")
+	blobs := registerBlobFlags(fs, "firmware-root", "directory holding OTA upgrade packages; a terminated instance takes them with it")
 	adminAddr := fs.String("admin-addr", ":9090", "health and statistics address; empty disables it")
 	pprofOn := fs.Bool("pprof", false, "expose profiling endpoints on the admin address")
 	if err := fs.Parse(args); err != nil {
@@ -113,15 +112,14 @@ func runAPI(args []string) error {
 		log.Warn("no --redis given; command endpoints will return 503")
 	}
 
-	if *firmwareRoot != "" {
-		store, err := blob.NewDir(*firmwareRoot, nil)
+	if blobs.bucket != "" || blobs.root != "" {
+		store, err := blobs.open(ctx, log, "firmware images")
 		if err != nil {
 			return fmt.Errorf("firmware store: %w", err)
 		}
 		opts.Firmware = store
-		log.Info("firmware store ready", "root", *firmwareRoot)
 	} else {
-		log.Warn("no --firmware-root given; over-the-air upgrade endpoints will return 503")
+		log.Warn("no --firmware-root or --s3-bucket given; over-the-air upgrade endpoints will return 503")
 	}
 
 	srv := httpapi.New(httpapi.Config{Addr: *addr}, opts)
