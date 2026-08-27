@@ -66,3 +66,29 @@ fleet's live cabin video. Keep it to single addresses.
 - TLS. Everything above is plain HTTP behind an address list.
 - Confirm the evidence retention period in `snapshot_retention_days`. The
   vendor requirement PDFs do not state one.
+
+## Tearing it down
+
+```sh
+terraform destroy
+```
+
+The evidence bucket refuses to disappear with objects in it unless
+`force_destroy_blobs = true`. That default is deliberate: active-safety
+attachments are the record of what a vehicle was doing when an alarm fired, and
+a stray `destroy` should not be able to take them. Set it for a throwaway pilot
+that must not keep billing; never on anything real.
+
+After destroying, confirm nothing survived — a failed destroy leaves resources
+running and billing while Terraform no longer tracks them:
+
+```sh
+aws ec2 describe-instances --region ap-south-1 \
+  --filters "Name=tag:Name,Values=jt-*" "Name=instance-state-name,Values=running" \
+  --query 'Reservations[].Instances[].InstanceId'
+aws rds describe-db-instances --region ap-south-1 --query 'DBInstances[].DBInstanceIdentifier'
+aws ec2 describe-addresses --region ap-south-1 --query 'Addresses[].PublicIp'
+```
+
+An unassociated Elastic IP bills more than an associated one, so it is the
+easiest thing to leave behind and the most annoying.

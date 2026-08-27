@@ -3,6 +3,8 @@ resource "random_id" "bucket" {
 }
 
 resource "aws_s3_bucket" "blobs" {
+  force_destroy = var.force_destroy_blobs
+
   bucket = "jt-${var.env}-blobs-${random_id.bucket.hex}"
 }
 

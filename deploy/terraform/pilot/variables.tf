@@ -53,3 +53,15 @@ variable "snapshot_retention_days" {
   type        = number
   default     = 90
 }
+
+variable "force_destroy_blobs" {
+  description = <<-DESC
+    Allow `terraform destroy` to delete the evidence bucket and everything in
+    it. False in anything real: active-safety attachments are the record of
+    what a vehicle was doing when an alarm fired, and a bucket that refuses to
+    disappear with a stray destroy is a feature. True for a throwaway pilot
+    that must not keep billing.
+  DESC
+  type        = bool
+  default     = false
+}
