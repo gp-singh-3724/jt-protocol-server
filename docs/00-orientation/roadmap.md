@@ -43,15 +43,18 @@ its own load generator. Treat it as a floor.
 
 ## Not built
 
-- **AWS infrastructure, provisioned** — `deploy/terraform/pilot` now plans
-  clean against the real account: 29 resources, including the registry, the
-  compose file rendered into user-data, and the systemd units that start the
-  platform. `scripts/deploy-pilot.sh` builds for arm64, pushes and restarts
-  over SSM. Nothing has been applied, so no resource exists — that step needs
-  `admin_cidrs`, which is a decision rather than a default. The
-  EKS shape the platform decision calls for is not written, and deliberately
-  so: it costs USD 400–600/month idle, and the vendor identity question below
-  gates the media tier it would carry.
+- **AWS infrastructure, provisioned** — `deploy/terraform/pilot` has been
+  applied, deployed onto, exercised and destroyed twice. The second run
+  verified every fix from the code review on a genuinely fresh instance:
+  secrets absent from user-data, bind-mount ownership correct on first boot,
+  Parameter Store rendering, the data path, the command path, the attachment
+  and FTP ports, a rollback that stays rolled back, and reboot survival with
+  telemetry and Kafka topics intact. Nothing is currently provisioned; that is
+  a deliberate teardown, not an untested configuration.
+
+  Measured from India to `ap-south-1`: acknowledgement p50 37 ms, connect p50
+  74 ms, zero errors.
+
 - **A multi-architecture image** — the image builds and runs, but only for
   arm64, which is what this machine and the Graviton instance in
   `deploy/terraform/pilot` both are. It has never been built for amd64, and
