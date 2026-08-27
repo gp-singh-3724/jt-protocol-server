@@ -52,7 +52,9 @@ guessable. Treat any device-asserted claim as a hint rather than a fact.
 The platform's defences against a hostile device are therefore about blast
 radius, not authentication:
 
-- Unprovisioned identities are refused at registration.
+- Unprovisioned identities are refused at registration. See
+  [provisioning](provisioning.md) for what fills that table and why the
+  database, not a file, should be the source in a deployment.
 - Every handler runs under panic recovery (invariant 8), so one malformed frame cannot take
   down the 12,500 sessions sharing its process.
 - Every queue is bounded, so a device that floods sheds rather than exhausts.

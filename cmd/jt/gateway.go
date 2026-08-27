@@ -16,6 +16,7 @@ import (
 	"github.com/gurpreetsingh/jt-protocol-server/internal/gateway"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/session"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/store/kafka"
+	"github.com/gurpreetsingh/jt-protocol-server/internal/store/pg"
 	redisstore "github.com/gurpreetsingh/jt-protocol-server/internal/store/redis"
 	"github.com/gurpreetsingh/jt-protocol-server/internal/wirelog"
 	"github.com/gurpreetsingh/jt-protocol-server/pkg/jtid"
@@ -33,6 +34,7 @@ func runGateway(args []string) error {
 	fs := flag.NewFlagSet("gateway", flag.ExitOnError)
 	addr := fs.String("addr", ":7611", "listen address")
 	devicesFile := fs.String("devices", "", "JSON file of provisioned devices; empty accepts none")
+	postgresDSN := fs.String("postgres", "", "Postgres DSN to provision from; takes precedence over --devices")
 	brokers := fs.String("brokers", "", "comma-separated Kafka seed brokers; empty keeps events in memory")
 	redisAddr := fs.String("redis", "", "Redis address for the session registry and routed commands; empty keeps both local")
 	logLevel := fs.String("log-level", "info", "debug, info, warn, error")
@@ -50,6 +52,15 @@ func runGateway(args []string) error {
 	ctx, stop := app.SignalContext(context.Background())
 	defer stop()
 
+	// Provisioning source. Postgres when given, because that is where a device
+	// is added by anything else in the platform — the API, the worker, an
+	// operator. A file whitelist cannot see those, so a gateway reading a file
+	// refuses every vehicle added since it started, and picking them up means
+	// restarting it and dropping every live session.
+	//
+	// The file remains for a bring-up against one device on a bench, where
+	// standing up Postgres to admit a single terminal is not worth it.
+	var provisioner gateway.Provisioner
 	store := device.NewStore()
 	if *devicesFile != "" {
 		n, err := loadDevices(store, *devicesFile)
@@ -63,12 +74,30 @@ func runGateway(args []string) error {
 	if err := store.CheckCollisions(); err != nil {
 		return fmt.Errorf("provisioned fleet has colliding media identities: %w", err)
 	}
+	provisioner = store
 
 	// Backends are closed after the sessions and the publisher that use them,
 	// so their steps are collected separately as each one connects.
 	var closeBackends []app.Step
 	// Stopping the command consumer happens before anything else.
 	var stopIntake []app.Step
+
+	if *postgresDSN != "" {
+		fleet, err := pg.New(ctx, *postgresDSN)
+		if err != nil {
+			return fmt.Errorf("postgres: %w", err)
+		}
+		if err := fleet.Ping(ctx); err != nil {
+			return fmt.Errorf("postgres unreachable: %w", err)
+		}
+		provisioner = fleet
+		closeBackends = append(closeBackends, app.Step{
+			Name: "close-postgres", Do: func(context.Context) error { fleet.Close(); return nil },
+		})
+		log.Info("provisioning from postgres")
+	} else if *devicesFile == "" {
+		log.Warn("no --postgres and no --devices; every device will be refused at registration")
+	}
 
 	var registry gateway.Registry = session.NewMemory(nil)
 	var router *redisstore.Router
@@ -127,7 +156,7 @@ func runGateway(args []string) error {
 	cfg.MaxConns = *maxConns
 
 	srv, err := gateway.NewServer(cfg, gateway.Options{
-		Provisioner: store,
+		Provisioner: provisioner,
 		Registry:    registry,
 		Publisher:   publisher,
 		WireLog:     wire,

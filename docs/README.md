@@ -18,6 +18,7 @@ Start here. This index is organised by **task**, not by topic — find what you 
 | **Wondering why something is the way it is** | [`adr/`](adr/) — grep for the topic |
 | **Running it locally** | [`05-development/local-stack.md`](05-development/local-stack.md) |
 | **Load or soak testing** | [`05-development/load-testing.md`](05-development/load-testing.md) → [`03-capacity/scaling-playbook.md`](03-capacity/scaling-playbook.md) |
+| **Adding devices** | [`04-operations/provisioning.md`](04-operations/provisioning.md) |
 | **Deploying it** | [`04-operations/health-and-readiness.md`](04-operations/health-and-readiness.md) → [`04-operations/security.md`](04-operations/security.md) |
 | **On call** | [`04-operations/runbooks/`](04-operations/runbooks/) → [`04-operations/health-and-readiness.md`](04-operations/health-and-readiness.md) |
 

@@ -49,9 +49,9 @@ services:
     command:
       - gateway
       - -addr=:7611
+      - -postgres=postgres://jt:jt@postgres:5432/jt?sslmode=disable
       - -brokers=kafka:29092
       - -redis=redis:6379
-      - -devices=/var/lib/jt/devices.json
       - -log-format=text
     ports: ["7611:7611"]
     volumes: ["../../var:/var/lib/jt:ro"]
