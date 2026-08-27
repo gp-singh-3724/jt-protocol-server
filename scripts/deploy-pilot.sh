@@ -54,12 +54,12 @@ if [[ "$BUILD" == 1 ]]; then
   echo "--- build (linux/arm64)"
   if docker buildx version >/dev/null 2>&1; then
     docker buildx build --platform linux/arm64 --load \
-      -f deploy/docker/Dockerfile -t "jt-protocol-server:$TAG" \
+      -f deploy/docker/Dockerfile -t "jt-protocol-server:${TAG}" \
       --build-arg "VERSION=$TAG" .
   elif [[ "$(uname -m)" == "arm64" || "$(uname -m)" == "aarch64" ]]; then
     # No buildx, but this machine is already the target architecture.
     DOCKER_BUILDKIT=0 docker build \
-      -f deploy/docker/Dockerfile -t "jt-protocol-server:$TAG" \
+      -f deploy/docker/Dockerfile -t "jt-protocol-server:${TAG}" \
       --build-arg "VERSION=$TAG" .
   else
     echo "buildx is required to build arm64 on $(uname -m)" >&2
@@ -70,7 +70,7 @@ fi
 
 # Verify before pushing. An amd64 image on Graviton fails with "exec format
 # error" from inside a container, which is a long way from the cause.
-ARCH=$(docker image inspect "jt-protocol-server:$TAG" --format '{{.Architecture}}')
+ARCH=$(docker image inspect "jt-protocol-server:${TAG}" --format '{{.Architecture}}')
 if [[ "$ARCH" != "arm64" ]]; then
   echo "image is $ARCH; the pilot instance is arm64" >&2
   exit 1
@@ -79,10 +79,14 @@ fi
 echo "--- push"
 aws ecr get-login-password --region "$REGION" \
   | docker login --username AWS --password-stdin "${REGISTRY%%/*}"
-docker tag "jt-protocol-server:$TAG" "$REGISTRY:$TAG"
-docker tag "jt-protocol-server:$TAG" "$REGISTRY:latest"
-docker push "$REGISTRY:$TAG"
-docker push "$REGISTRY:latest"
+docker tag "jt-protocol-server:${TAG}" "${REGISTRY}:${TAG}"
+docker tag "jt-protocol-server:${TAG}" "${REGISTRY}:latest"
+# Braced deliberately. Under zsh, "$REGISTRY:latest" applies the :l history
+# modifier and pushes to a repository named "<repo>atest" — which fails with a
+# "repository does not exist" error that says nothing about the cause. This
+# script is bash, where that does not happen, and the habit is cheap.
+docker push "${REGISTRY}:${TAG}"
+docker push "${REGISTRY}:latest"
 
 echo "--- restart on $INSTANCE"
 CMD_ID=$(aws ssm send-command \
